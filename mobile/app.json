@@ -7,11 +7,6 @@
     "icon": "./assets/images/icon.png",
     "scheme": "setarasehat",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/images/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#006D77"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "id.stei.setarasehat"
@@ -19,6 +14,7 @@
     "android": {
       "package": "id.stei.setarasehat",
       "versionCode": 1,
+      "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
         "backgroundColor": "#D4F1F4",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -34,16 +30,11 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#006D77",
+          "backgroundColor": "#106457",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 120
         }
       ]
-    ],
-    "extra": {
-      "eas": {
-        "projectId": "setarasehat-pwam-k01"
-      }
-    }
+    ]
   }
 }

@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import ApiService from '../services/ApiService';
+import ApiService, { setAuthToken, setUnauthorizedHandler } from '../services/ApiService';
 
 const STORAGE_KEYS = {
   TOKEN: '@setarasehat_jwt_token',
@@ -15,16 +15,17 @@ export function AuthProvider({ children }) {
   const [isBootstrapping, setIsBootstrapping] = useState(true);
 
   const clearSession = useCallback(async () => {
-    ApiService.setAuthToken(null);
+    setAuthToken(null);
     setToken(null);
     setUser(null);
     await AsyncStorage.multiRemove([STORAGE_KEYS.TOKEN, STORAGE_KEYS.USER]).catch(() => {});
   }, []);
 
   useEffect(() => {
-    ApiService.setUnauthorizedHandler(() => {
+    setUnauthorizedHandler(() => {
       clearSession();
     });
+    return () => setUnauthorizedHandler(null);
   }, [clearSession]);
 
   useEffect(() => {
@@ -39,7 +40,7 @@ export function AuthProvider({ children }) {
         const parsedUser = savedUser[1] ? JSON.parse(savedUser[1]) : null;
 
         if (jwt) {
-          ApiService.setAuthToken(jwt);
+          setAuthToken(jwt);
           if (mounted) {
             setToken(jwt);
             if (parsedUser) setUser(parsedUser);
@@ -51,10 +52,8 @@ export function AuthProvider({ children }) {
               setUser(freshUser);
               await AsyncStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(freshUser));
             }
-          } catch (err) {
-            if (err && err.status === 401) {
-              await clearSession();
-            }
+          } catch {
+            // The request handler clears expired sessions. A network failure keeps the saved session.
           }
         }
       } catch {
@@ -70,13 +69,13 @@ export function AuthProvider({ children }) {
   }, [clearSession]);
 
   const persistSession = async (accessToken, userData) => {
-    ApiService.setAuthToken(accessToken);
-    setToken(accessToken);
-    setUser(userData);
     await AsyncStorage.multiSet([
       [STORAGE_KEYS.TOKEN, accessToken],
       [STORAGE_KEYS.USER, JSON.stringify(userData)],
     ]);
+    setAuthToken(accessToken);
+    setToken(accessToken);
+    setUser(userData);
   };
 
   const signIn = async (email, password) => {

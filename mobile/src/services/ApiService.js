@@ -26,6 +26,9 @@ export function setUnauthorizedHandler(callback) {
 }
 
 async function request(path, options = {}) {
+  if (!/^https?:\/\/[^/\s]+/i.test(BASE_URL)) {
+    throw new ApiError('Alamat API belum diatur. Isi EXPO_PUBLIC_API_URL di mobile/.env.local lalu muat ulang aplikasi.');
+  }
   const {
     method = 'GET',
     body = null,
@@ -46,8 +49,9 @@ async function request(path, options = {}) {
     finalHeaders['Content-Type'] = 'application/json';
   }
 
-  if (authToken) {
-    finalHeaders.Authorization = `Bearer ${authToken}`;
+  const requestToken = authToken;
+  if (requireAuth && requestToken) {
+    finalHeaders.Authorization = `Bearer ${requestToken}`;
   } else if (requireAuth) {
     clearTimeout(timer);
     throw new ApiError('Sesi login tidak ditemukan. Silakan masuk kembali.', 401);
@@ -66,18 +70,18 @@ async function request(path, options = {}) {
     try {
       data = text ? JSON.parse(text) : null;
     } catch {
-      data = { detail: text };
+      throw new ApiError('Server tidak mengirim data SetaraSehat. Periksa alamat API dan coba lagi.', response.status);
     }
 
     if (!response.ok) {
-      if (response.status === 401 && onUnauthorizedCallback) {
+      if (response.status === 401 && requireAuth && requestToken === authToken && onUnauthorizedCallback) {
         onUnauthorizedCallback();
       }
       const message =
         (data && (data.detail || data.message)) ||
         `Permintaan gagal dengan kode ${response.status}.`;
       throw new ApiError(
-        typeof message === 'string' ? message : JSON.stringify(message),
+        typeof message === 'string' ? message : 'Data belum sesuai. Periksa kembali isian formulir.',
         response.status,
         data
       );
@@ -92,7 +96,7 @@ async function request(path, options = {}) {
       throw new ApiError('Koneksi ke server melebihi batas waktu. Coba lagi nanti.', 408);
     }
     throw new ApiError(
-      'Tidak dapat terhubung ke server SetaraSehat. Periksa koneksi internet Anda.',
+      'Server SetaraSehat tidak terjangkau. Periksa koneksi dan alamat API, lalu coba lagi.',
       0
     );
   } finally {
@@ -104,6 +108,28 @@ const CACHE_KEYS = {
   ARTICLES: '@setarasehat_cache_articles',
   FACILITIES: '@setarasehat_cache_facilities',
 };
+
+async function readList(path, cacheKey) {
+  try {
+    const data = await request(path);
+    if (!Array.isArray(data)) throw new ApiError('Format daftar dari server belum sesuai.', 502);
+    if (cacheKey) await AsyncStorage.setItem(cacheKey, JSON.stringify(data)).catch(() => {});
+    return { data, fromCache: false };
+  } catch (error) {
+    if (cacheKey && (error.status === 0 || error.status === 408 || error.status >= 500)) {
+      const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
+      if (cached) {
+        try {
+          const data = JSON.parse(cached);
+          if (Array.isArray(data)) return { data, fromCache: true };
+        } catch {
+          // A damaged cache must not hide the original connection error.
+        }
+      }
+    }
+    throw error;
+  }
+}
 
 const ApiService = {
   setAuthToken,
@@ -138,21 +164,7 @@ const ApiService = {
   // Curation: Articles (with offline cache fallback for pelosok)
   async getArticles(topic = '') {
     const query = topic && topic.trim() ? `?topic=${encodeURIComponent(topic.trim())}` : '';
-    try {
-      const data = await request(`/api/articles${query}`);
-      if (!query) {
-        await AsyncStorage.setItem(CACHE_KEYS.ARTICLES, JSON.stringify(data)).catch(() => {});
-      }
-      return { data, fromCache: false };
-    } catch (error) {
-      if (!query) {
-        const cached = await AsyncStorage.getItem(CACHE_KEYS.ARTICLES).catch(() => null);
-        if (cached) {
-          return { data: JSON.parse(cached), fromCache: true };
-        }
-      }
-      throw error;
-    }
+    return readList(`/api/articles${query}`, query ? null : CACHE_KEYS.ARTICLES);
   },
 
   // Curation: Facilities (with offline cache fallback)
@@ -164,21 +176,7 @@ const ApiService = {
     const qs = params.toString();
     const path = qs ? `/api/facilities?${qs}` : '/api/facilities';
 
-    try {
-      const data = await request(path);
-      if (!qs) {
-        await AsyncStorage.setItem(CACHE_KEYS.FACILITIES, JSON.stringify(data)).catch(() => {});
-      }
-      return { data, fromCache: false };
-    } catch (error) {
-      if (!qs) {
-        const cached = await AsyncStorage.getItem(CACHE_KEYS.FACILITIES).catch(() => null);
-        if (cached) {
-          return { data: JSON.parse(cached), fromCache: true };
-        }
-      }
-      throw error;
-    }
+    return readList(path, qs ? null : CACHE_KEYS.FACILITIES);
   },
 
   submitFacilityConfirmation(facilityId, payload) {
