@@ -16,6 +16,9 @@ import ProfileScreen, { ProfileEditScreen } from '../screens/wellbeing/ProfileSc
 import FacilitiesScreen from '../screens/facilities/FacilitiesScreen';
 import FacilityDetailScreen from '../screens/facilities/FacilityDetailScreen';
 import ArticlesScreen, { ArticleDetailScreen } from '../screens/articles/ArticlesScreen';
+import DestinationsScreen from '../screens/tourism/DestinationsScreen';
+import DestinationDetailScreen from '../screens/tourism/DestinationDetailScreen';
+import StoryDetailScreen from '../screens/tourism/StoryDetailScreen';
 
 const AuthStack = createNativeStackNavigator();
 const MainStack = createNativeStackNavigator();
@@ -41,6 +44,7 @@ const headers = {
 const icons = {
   Beranda: ['home-outline', 'home'],
   Faskes: ['medkit-outline', 'medkit'],
+  Wisata: ['compass-outline', 'compass'],
   Artikel: ['book-outline', 'book'],
   Profil: ['person-outline', 'person'],
 };
@@ -78,6 +82,7 @@ function MainTabs() {
     >
       <Tab.Screen name="Beranda" component={WellbeingScreen} />
       <Tab.Screen name="Faskes" component={FacilitiesScreen} />
+      <Tab.Screen name="Wisata" component={DestinationsScreen} />
       <Tab.Screen name="Artikel" component={ArticlesScreen} />
       <Tab.Screen name="Profil" component={ProfileScreen} />
     </Tab.Navigator>
@@ -101,6 +106,16 @@ export default function RootNavigator() {
             name="FacilityDetail"
             component={FacilityDetailScreen}
             options={{ title: 'Detail faskes' }}
+          />
+          <MainStack.Screen
+            name="DestinationDetail"
+            component={DestinationDetailScreen}
+            options={{ title: 'Detail wisata' }}
+          />
+          <MainStack.Screen
+            name="StoryDetail"
+            component={StoryDetailScreen}
+            options={{ title: 'Cerita budaya' }}
           />
           <MainStack.Screen
             name="ArticleDetail"

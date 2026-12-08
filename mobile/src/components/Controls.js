@@ -179,7 +179,7 @@ export function Choices({ options, value, onChange, horizontal = false, label })
   );
 }
 
-export function SearchField({ label, value, onChange, onSubmit }) {
+export function SearchField({ label, value, onChange, onSubmit, maxLength }) {
   return (
     <View style={styles.search}>
       <Icon name="search-outline" color={COLORS.textMuted} />
@@ -190,6 +190,7 @@ export function SearchField({ label, value, onChange, onSubmit }) {
         placeholderTextColor={COLORS.textMuted}
         value={value}
         onChangeText={onChange}
+        maxLength={maxLength}
         returnKeyType="search"
         onSubmitEditing={onSubmit}
         autoCorrect={false}

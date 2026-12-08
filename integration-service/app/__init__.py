@@ -1,0 +1,1 @@
+"""SetaraSehat Integration Service package."""

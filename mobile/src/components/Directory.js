@@ -10,6 +10,7 @@ export default function Directory({
   query,
   onQuery,
   searchLabel,
+  searchMaxLength,
   filterLabel,
   options,
   selected,
@@ -37,7 +38,12 @@ export default function Directory({
             <Text accessibilityRole="header" style={ui.title}>
               {title}
             </Text>
-            <SearchField label={searchLabel} value={query} onChange={onQuery} />
+            <SearchField
+              label={searchLabel}
+              value={query}
+              onChange={onQuery}
+              maxLength={searchMaxLength}
+            />
             <Choices
               horizontal
               options={options}
