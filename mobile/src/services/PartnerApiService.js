@@ -1,6 +1,13 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_TIMEOUT_MS, INTEGRATION_BASE_URL, isValidHttpUrl } from '../config/api';
-import { ApiError, extractRetryAfter, formatRateLimitMessage } from './ApiService';
+import {
+  ApiError,
+  deserializeCachePayload,
+  extractRetryAfter,
+  formatRateLimitMessage,
+  parseRetryAfterSeconds,
+  serializeCachePayload,
+} from './ApiService';
 
 // Open-Meteo is a public weather service used for local temperature context.
 const coordinates = {
@@ -61,8 +68,10 @@ async function requestIntegration(path, timeoutMs = API_TIMEOUT_MS) {
     if (!response.ok) {
       if (response.status === 429) {
         const retryAfter = extractRetryAfter(response);
+        const retryAfterSeconds = parseRetryAfterSeconds(retryAfter);
         const rateLimitError = new ApiError(formatRateLimitMessage(retryAfter), 429, data);
         rateLimitError.retryAfter = retryAfter;
+        rateLimitError.retryAfterSeconds = retryAfterSeconds;
         throw rateLimitError;
       }
       const message =
@@ -101,9 +110,9 @@ async function readIntegrationWithCache(path, cacheKey, isValidPayload) {
       throw new ApiError('Format data dari layanan integrasi belum sesuai.', 502);
     }
     if (cacheKey) {
-      await AsyncStorage.setItem(cacheKey, JSON.stringify(payload)).catch(() => {});
+      await AsyncStorage.setItem(cacheKey, serializeCachePayload(payload)).catch(() => {});
     }
-    return { payload, fromStorage: false, rateLimitedNotice: null };
+    return { payload, fromStorage: false, cachedAt: null, rateLimitedNotice: null };
   } catch (error) {
     if (
       !error.isConfigError &&
@@ -113,11 +122,12 @@ async function readIntegrationWithCache(path, cacheKey, isValidPayload) {
       const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
       if (cached) {
         try {
-          const payload = JSON.parse(cached);
+          const { payload, cachedAt } = deserializeCachePayload(cached);
           if (isValidPayload(payload)) {
             return {
               payload,
               fromStorage: true,
+              cachedAt,
               rateLimitedNotice: error.status === 429 ? error.message : null,
             };
           }
@@ -175,7 +185,7 @@ const PartnerApiService = {
       ? `${INTEGRATION_CACHE_KEYS.DESTINATIONS}:${qs}`
       : INTEGRATION_CACHE_KEYS.DESTINATIONS;
 
-    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+    const { payload, fromStorage, cachedAt, rateLimitedNotice } = await readIntegrationWithCache(
       path,
       cacheKey,
       (data) => Boolean(data && typeof data === 'object' && Array.isArray(data.items))
@@ -187,6 +197,7 @@ const PartnerApiService = {
       message: rateLimitedNotice || payload.message || null,
       meta: payload.meta || null,
       fromCache: Boolean(fromStorage || payload.meta?.cached || payload.meta?.degraded),
+      ...(cachedAt ? { cachedAt } : {}),
     };
   },
 
@@ -198,7 +209,7 @@ const PartnerApiService = {
     const path = `/api/v1/wisata/destinations/${encodeURIComponent(cleanId)}`;
     const cacheKey = `${INTEGRATION_CACHE_KEYS.DESTINATION_DETAIL_PREFIX}${cleanId}`;
 
-    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+    const { payload, fromStorage, cachedAt, rateLimitedNotice } = await readIntegrationWithCache(
       path,
       cacheKey,
       (data) => Boolean(data && typeof data === 'object' && typeof data.id === 'string')
@@ -207,6 +218,7 @@ const PartnerApiService = {
     return {
       data: payload,
       fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(cachedAt ? { cachedAt } : {}),
       ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
     };
   },
@@ -219,7 +231,7 @@ const PartnerApiService = {
     const path = `/api/v1/wisata/stories/${encodeURIComponent(cleanId)}`;
     const cacheKey = `${INTEGRATION_CACHE_KEYS.STORY_DETAIL_PREFIX}${cleanId}`;
 
-    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+    const { payload, fromStorage, cachedAt, rateLimitedNotice } = await readIntegrationWithCache(
       path,
       cacheKey,
       (data) =>
@@ -235,6 +247,7 @@ const PartnerApiService = {
     return {
       data: payload,
       fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(cachedAt ? { cachedAt } : {}),
       ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
     };
   },
@@ -260,7 +273,7 @@ const PartnerApiService = {
     const originKey = hasOrigin ? `${originLat},${originLon}` : 'default';
     const cacheKey = `${INTEGRATION_CACHE_KEYS.FACILITY_ROUTE_RISK_PREFIX}${cleanId}:${originKey}`;
 
-    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+    const { payload, fromStorage, cachedAt, rateLimitedNotice } = await readIntegrationWithCache(
       path,
       cacheKey,
       (data) => Boolean(data && typeof data === 'object' && data.facility && data.meta)
@@ -269,12 +282,13 @@ const PartnerApiService = {
     return {
       data: payload,
       fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(cachedAt ? { cachedAt } : {}),
       ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
     };
   },
 
   async getBandungMobilitySummary() {
-    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+    const { payload, fromStorage, cachedAt, rateLimitedNotice } = await readIntegrationWithCache(
       '/api/v1/mobility/bandung-summary',
       INTEGRATION_CACHE_KEYS.BANDUNG_SUMMARY,
       (data) => Boolean(data && typeof data === 'object' && data.meta && Array.isArray(data.hazards))
@@ -283,6 +297,7 @@ const PartnerApiService = {
     return {
       data: payload,
       fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(cachedAt ? { cachedAt } : {}),
       ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
     };
   },

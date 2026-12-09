@@ -23,13 +23,51 @@ export function extractRetryAfter(response) {
   );
 }
 
-export function formatRateLimitMessage(retryAfterHeader) {
+export function parseRetryAfterSeconds(retryAfterHeader, nowMs = Date.now()) {
   const raw = retryAfterHeader == null ? '' : String(retryAfterHeader).trim();
-  const seconds = /^\d+$/.test(raw) ? Number(raw) : 0;
+  if (!raw) return 0;
+  if (/^\d+$/.test(raw)) {
+    const seconds = Number(raw);
+    return Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
+  }
+  const parsedMs = Date.parse(raw);
+  if (Number.isFinite(parsedMs)) {
+    const diffSeconds = Math.ceil((parsedMs - nowMs) / 1000);
+    return diffSeconds > 0 ? diffSeconds : 0;
+  }
+  return 0;
+}
+
+export function formatRateLimitMessage(retryAfterHeader, nowMs = Date.now()) {
+  const seconds = parseRetryAfterSeconds(retryAfterHeader, nowMs);
   if (seconds > 0) {
     return `Permintaan terlalu cepat. Tunggu ${seconds} detik lalu coba lagi.`;
   }
   return 'Permintaan terlalu cepat. Tunggu beberapa detik lalu coba lagi.';
+}
+
+export function serializeCachePayload(payload, cachedAt = new Date().toISOString()) {
+  return JSON.stringify({
+    __setarasehat_cache: true,
+    cachedAt,
+    payload,
+  });
+}
+
+export function deserializeCachePayload(raw) {
+  const parsed = JSON.parse(raw);
+  if (
+    parsed &&
+    typeof parsed === 'object' &&
+    parsed.__setarasehat_cache === true &&
+    Object.prototype.hasOwnProperty.call(parsed, 'payload')
+  ) {
+    return {
+      payload: parsed.payload,
+      cachedAt: typeof parsed.cachedAt === 'string' ? parsed.cachedAt : null,
+    };
+  }
+  return { payload: parsed, cachedAt: null };
 }
 
 export function setAuthToken(token) {
@@ -98,8 +136,10 @@ async function request(path, options = {}) {
       }
       if (response.status === 429) {
         const retryAfter = extractRetryAfter(response);
+        const retryAfterSeconds = parseRetryAfterSeconds(retryAfter);
         const rateLimitError = new ApiError(formatRateLimitMessage(retryAfter), 429, data);
         rateLimitError.retryAfter = retryAfter;
+        rateLimitError.retryAfterSeconds = retryAfterSeconds;
         throw rateLimitError;
       }
       const message =
@@ -138,7 +178,9 @@ async function readList(path, cacheKey) {
   try {
     const data = await request(path);
     if (!Array.isArray(data)) throw new ApiError('Format daftar dari server belum sesuai.', 502);
-    if (cacheKey) await AsyncStorage.setItem(cacheKey, JSON.stringify(data)).catch(() => {});
+    if (cacheKey) {
+      await AsyncStorage.setItem(cacheKey, serializeCachePayload(data)).catch(() => {});
+    }
     return { data, fromCache: false };
   } catch (error) {
     if (
@@ -148,11 +190,14 @@ async function readList(path, cacheKey) {
       const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
       if (cached) {
         try {
-          const data = JSON.parse(cached);
+          const { payload: data, cachedAt } = deserializeCachePayload(cached);
           if (Array.isArray(data)) {
-            return error.status === 429
-              ? { data, fromCache: true, notice: error.message }
-              : { data, fromCache: true };
+            return {
+              data,
+              fromCache: true,
+              ...(cachedAt ? { cachedAt } : {}),
+              ...(error.status === 429 ? { notice: error.message } : {}),
+            };
           }
         } catch {
           // A damaged cache must not hide the original connection error.

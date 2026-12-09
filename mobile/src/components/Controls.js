@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -11,9 +12,30 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { COLORS, ui } from '../theme/colors';
+import { cardShadow, COLORS, pillShadow, TAB_BAR_CLEARANCE, ui } from '../theme/colors';
+import { getInitials } from '../utils/format';
+
+const AURA_BG = require('../../assets/images/pastel-aura.png');
+
+export function PastelBackdrop() {
+  const { width, height } = useWindowDimensions();
+  return (
+    <View
+      pointerEvents="none"
+      collapsable={false}
+      style={[styles.auraBackdrop, { width, height }]}
+    >
+      <Image
+        source={AURA_BG}
+        resizeMode="cover"
+        accessible={false}
+        style={{ width, height }}
+      />
+    </View>
+  );
+}
 
 export function Icon({ name, size = 20, color = COLORS.primary }) {
   return (
@@ -28,37 +50,119 @@ export function Icon({ name, size = 20, color = COLORS.primary }) {
   );
 }
 
-export function Brand() {
+export function Brand({ subtitle = '' }) {
   return (
     <View style={ui.row}>
       <View style={styles.mark}>
-        <Icon name="medkit" color={COLORS.onPrimary} size={21} />
+        <Icon name="medkit" color={COLORS.onPrimary} size={19} />
       </View>
-      <Text style={styles.wordmark}>SetaraSehat</Text>
+      <View style={ui.grow}>
+        <Text style={styles.wordmark}>SetaraSehat</Text>
+        {Boolean(subtitle) && <Text style={styles.brandSub}>{subtitle}</Text>}
+      </View>
     </View>
   );
 }
 
-export function Screen({ children, top = false, bottom = true, refreshControl, scrollRef }) {
+export function AvatarBadge({ name, size = 46 }) {
   return (
-    <SafeAreaView
-      style={ui.page}
-      edges={['left', 'right', ...(top ? ['top'] : []), ...(bottom ? ['bottom'] : [])]}
+    <View
+      style={[
+        styles.avatar,
+        { width: size, height: size, borderRadius: size / 2 },
+      ]}
+      accessible={false}
     >
-      <KeyboardAvoidingView
-        style={ui.page}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
-        <ScrollView
-          ref={scrollRef}
-          contentContainerStyle={ui.content}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={refreshControl}
+      <Text style={[styles.avatarText, { fontSize: Math.round(size * 0.35) }]}>
+        {getInitials(name)}
+      </Text>
+    </View>
+  );
+}
+
+export function SectionHeader({ title, actionLabel, onAction }) {
+  return (
+    <View style={ui.rowBetween}>
+      <Text accessibilityRole="header" style={[ui.heading, ui.grow]}>
+        {title}
+      </Text>
+      {Boolean(actionLabel && onAction) && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={actionLabel}
+          onPress={onAction}
+          style={({ pressed }) => [styles.sectionPill, pressed && styles.dim]}
         >
-          {children}
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+          <Text style={styles.sectionPillText}>{actionLabel}</Text>
+        </Pressable>
+      )}
+    </View>
+  );
+}
+
+// Signature pastel pill button with circular orchid play/arrow badge from the reference UI
+export function PastelCardButton({ label, onPress, icon = 'play', accessibilityLabel }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel || label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.pastelCta, pressed && styles.dim]}
+    >
+      <View style={styles.pastelCtaCircle}>
+        <Icon name={icon} size={13} color={COLORS.onPrimary} />
+      </View>
+      <Text numberOfLines={1} style={styles.pastelCtaText}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function Screen({
+  children,
+  top = false,
+  bottom = true,
+  tabbed = false,
+  refreshControl,
+  scrollRef,
+}) {
+  const insets = useSafeAreaInsets();
+  const insetPadding = {
+    paddingTop: (top ? insets.top : 0) + 14,
+    paddingBottom: tabbed
+      ? TAB_BAR_CLEARANCE + insets.bottom
+      : (bottom ? insets.bottom : 0) + 32,
+    paddingLeft: insets.left + 20,
+    paddingRight: insets.right + 20,
+  };
+
+  const content = (
+    <ScrollView
+      ref={scrollRef}
+      style={styles.scroll}
+      contentContainerStyle={[ui.content, insetPadding]}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      refreshControl={refreshControl}
+    >
+      {children}
+    </ScrollView>
+  );
+
+  return (
+    <View style={ui.page}>
+      <PastelBackdrop />
+      <View collapsable={false} style={styles.foreground}>
+        {Platform.OS === 'ios' ? (
+          <KeyboardAvoidingView style={styles.scroll} behavior="padding">
+            {content}
+          </KeyboardAvoidingView>
+        ) : (
+          content
+        )}
+      </View>
+    </View>
   );
 }
 
@@ -86,9 +190,9 @@ export function Action({
       {busy ? (
         <ActivityIndicator color={secondary ? COLORS.primary : COLORS.onPrimary} />
       ) : icon ? (
-        <Icon name={icon} color={secondary ? COLORS.primary : COLORS.onPrimary} />
+        <Icon name={icon} size={18} color={secondary ? COLORS.textPrimary : COLORS.onPrimary} />
       ) : null}
-      <Text style={[styles.actionText, secondary && ui.accent]}>{label}</Text>
+      <Text style={[styles.actionText, secondary && styles.secondaryText]}>{label}</Text>
     </Pressable>
   );
 }
@@ -96,9 +200,19 @@ export function Action({
 export function Notice({ children, error = false }) {
   if (!children) return null;
   return (
-    <Text accessibilityLiveRegion="polite" style={[ui.body, error && styles.error]}>
-      {children}
-    </Text>
+    <View style={[styles.noticeBox, error ? styles.noticeError : styles.noticeSuccess]}>
+      <Icon
+        name={error ? 'alert-circle-outline' : 'checkmark-circle-outline'}
+        size={18}
+        color={error ? COLORS.danger : COLORS.success}
+      />
+      <Text
+        accessibilityLiveRegion="polite"
+        style={[styles.noticeText, ui.grow, error ? styles.error : styles.successText]}
+      >
+        {children}
+      </Text>
+    </View>
   );
 }
 
@@ -127,7 +241,7 @@ export function Field({ label, unit, error, secret = false, ...input }) {
             style={styles.iconButton}
             onPress={() => setVisible(!visible)}
           >
-            <Icon name={visible ? 'eye-off-outline' : 'eye-outline'} />
+            <Icon name={visible ? 'eye-off-outline' : 'eye-outline'} color={COLORS.textMuted} />
           </Pressable>
         )}
       </View>
@@ -152,12 +266,11 @@ export function Choices({ options, value, onChange, horizontal = false, label })
         onPress={() => onChange(key)}
         style={({ pressed }) => [
           styles.choice,
-          horizontal && styles.filterChoice,
           selected && styles.selected,
           pressed && styles.dim,
         ]}
       >
-        <Text style={[ui.meta, selected && ui.accent]}>{title}</Text>
+        <Text style={[styles.choiceText, selected && styles.selectedText]}>{title}</Text>
       </Pressable>
     );
   });
@@ -167,7 +280,7 @@ export function Choices({ options, value, onChange, horizontal = false, label })
         <ScrollView
           horizontal
           keyboardShouldPersistTaps="handled"
-          showsHorizontalScrollIndicator
+          showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.choices}
         >
           {items}
@@ -182,7 +295,7 @@ export function Choices({ options, value, onChange, horizontal = false, label })
 export function SearchField({ label, value, onChange, onSubmit, maxLength }) {
   return (
     <View style={styles.search}>
-      <Icon name="search-outline" color={COLORS.textMuted} />
+      <Icon name="search-outline" size={19} color={COLORS.textMuted} />
       <TextInput
         style={styles.input}
         accessibilityLabel={label}
@@ -202,7 +315,7 @@ export function SearchField({ label, value, onChange, onSubmit, maxLength }) {
           onPress={() => onChange('')}
           style={styles.iconButton}
         >
-          <Icon name="close-outline" />
+          <Icon name="close-circle-outline" size={20} color={COLORS.textMuted} />
         </Pressable>
       )}
     </View>
@@ -210,92 +323,207 @@ export function SearchField({ label, value, onChange, onSubmit, maxLength }) {
 }
 
 const styles = StyleSheet.create({
+  auraBackdrop: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    zIndex: 0,
+  },
+  foreground: {
+    flex: 1,
+    zIndex: 1,
+    backgroundColor: 'transparent',
+  },
+  scroll: {
+    flex: 1,
+    width: '100%',
+    backgroundColor: 'transparent',
+  },
   mark: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
     backgroundColor: COLORS.primary,
-    borderRadius: 10,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+    ...pillShadow,
   },
   wordmark: {
-    color: COLORS.primary,
-    fontSize: 19,
+    color: COLORS.textPrimary,
+    fontSize: 20,
     fontWeight: '700',
     letterSpacing: -0.4,
     flexShrink: 1,
   },
+  brandSub: {
+    color: COLORS.textMuted,
+    fontSize: 12.5,
+    lineHeight: 16,
+  },
+  avatar: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 2,
+    borderColor: COLORS.tintBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...pillShadow,
+  },
+  avatarText: {
+    color: COLORS.primary,
+    fontWeight: '700',
+    letterSpacing: 0.4,
+  },
+  sectionPill: {
+    minHeight: 34,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: COLORS.surface,
+    justifyContent: 'center',
+    alignItems: 'center',
+    ...pillShadow,
+  },
+  sectionPillText: {
+    color: COLORS.textSecondary,
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  pastelCta: {
+    minHeight: 42,
+    width: '100%',
+    borderRadius: 999,
+    backgroundColor: COLORS.orchidSoft,
+    paddingLeft: 5,
+    paddingRight: 14,
+    paddingVertical: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pastelCtaCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: COLORS.orchidBadge,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pastelCtaText: {
+    flex: 1,
+    textAlign: 'center',
+    marginRight: 14,
+    color: COLORS.textPrimary,
+    fontSize: 13.5,
+    fontWeight: '600',
+  },
   action: {
-    minHeight: 50,
-    borderRadius: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
+    minHeight: 52,
+    borderRadius: 999,
+    paddingHorizontal: 22,
+    paddingVertical: 13,
     flexDirection: 'row',
     gap: 8,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.primary,
+    ...cardShadow,
   },
   secondary: {
-    backgroundColor: COLORS.background,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.controlBorder,
+    borderColor: 'rgba(255,255,255,0.95)',
   },
   actionText: {
-    fontWeight: '700',
+    fontWeight: '600',
     color: COLORS.onPrimary,
-    fontSize: 16,
+    fontSize: 15,
     textAlign: 'center',
     flexShrink: 1,
   },
-  dim: { opacity: 0.74 },
+  secondaryText: {
+    color: COLORS.textPrimary,
+  },
+  dim: { opacity: 0.72 },
   field: { gap: 6 },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderColor: COLORS.controlBorder,
+    backgroundColor: COLORS.soft,
+    borderColor: COLORS.border,
     borderWidth: 1,
-    borderRadius: 10,
+    borderRadius: 18,
   },
-  focused: { borderColor: COLORS.primary, outlineColor: COLORS.primary, outlineWidth: 1 },
-  invalid: { borderColor: COLORS.danger },
+  focused: {
+    backgroundColor: COLORS.surface,
+    borderColor: COLORS.primary,
+    borderWidth: 1.5,
+  },
+  invalid: { borderColor: COLORS.danger, borderWidth: 1.5 },
   input: {
     minHeight: 50,
-    paddingHorizontal: 12,
+    paddingHorizontal: 15,
     paddingVertical: 10,
     flex: 1,
     minWidth: 0,
-    fontSize: 16,
+    fontSize: 15,
     color: COLORS.textPrimary,
   },
-  multiline: { minHeight: 78, textAlignVertical: 'top' },
-  error: { color: COLORS.danger, fontSize: 14, lineHeight: 20 },
+  multiline: { minHeight: 86, textAlignVertical: 'top' },
+  noticeBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 13,
+  },
+  noticeError: {
+    backgroundColor: COLORS.dangerBg,
+    borderColor: COLORS.dangerBorder,
+  },
+  noticeSuccess: {
+    backgroundColor: COLORS.successBg,
+    borderColor: COLORS.successBorder,
+  },
+  noticeText: { fontSize: 13.5, lineHeight: 20, fontWeight: '500' },
+  error: { color: COLORS.danger, fontSize: 13, lineHeight: 19 },
+  successText: { color: COLORS.success },
   iconButton: { minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   choice: {
-    minHeight: 48,
-    paddingHorizontal: 13,
+    minHeight: 42,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
+    borderRadius: 999,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    ...pillShadow,
   },
-  filterChoice: { minWidth: 48, paddingHorizontal: 7 },
+  choiceText: {
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
   selected: {
-    backgroundColor: COLORS.tint,
-    borderBottomColor: COLORS.primary,
-    borderTopLeftRadius: 8,
-    borderTopRightRadius: 8,
+    backgroundColor: COLORS.orchidSoft,
+    borderColor: COLORS.orchidBadge,
   },
-  choices: { flexDirection: 'row', gap: 4 },
+  selectedText: {
+    color: COLORS.primary,
+    fontWeight: '700',
+  },
+  choices: { flexDirection: 'row', gap: 8, paddingVertical: 4 },
   wrap: { flexWrap: 'wrap' },
   search: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: 12,
+    paddingLeft: 16,
     borderWidth: 1,
-    borderColor: COLORS.controlBorder,
+    borderColor: 'rgba(255,255,255,0.95)',
     backgroundColor: COLORS.surface,
-    borderRadius: 10,
+    borderRadius: 999,
+    ...pillShadow,
   },
 });

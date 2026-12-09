@@ -16,7 +16,7 @@
       "versionCode": 1,
       "softwareKeyboardLayoutMode": "resize",
       "adaptiveIcon": {
-        "backgroundColor": "#D4F1F4",
+        "backgroundColor": "#6E46A6",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -30,11 +30,17 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#106457",
+          "backgroundColor": "#6E46A6",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 120
+          "imageWidth": 140
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "ce55148d-205b-4d93-8aea-ea9e13a4a4e5"
+      }
+    },
+    "owner": "lepooyy"
   }
 }

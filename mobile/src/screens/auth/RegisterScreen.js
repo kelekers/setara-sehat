@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Keyboard, Text, View } from 'react-native';
 import { Action, Field, Notice, Screen } from '../../components/Controls';
 import { useAuth } from '../../context/AuthContext';
 import { ui } from '../../theme/colors';
+import { runGuardedSubmit } from '../../utils/submitGuard';
 import { validateRegisterForm } from '../../utils/validation';
 
 export default function RegisterScreen() {
@@ -11,6 +12,7 @@ export default function RegisterScreen() {
   const [errors, setErrors] = useState({});
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
+  const submitLockRef = useRef(false);
 
   function field(name) {
     return {
@@ -24,28 +26,35 @@ export default function RegisterScreen() {
   }
 
   async function submit() {
-    if (busy) return;
-    const validation = validateRegisterForm(form);
-    setErrors(validation.errors);
-    setFailure('');
-    if (!validation.isValid) return;
-    Keyboard.dismiss();
-    setBusy(true);
-    try {
-      await signUp(form.full_name, form.email, form.password);
-    } catch (error) {
-      setFailure(error.message);
-    } finally {
-      setBusy(false);
-    }
+    await runGuardedSubmit(submitLockRef, async () => {
+      const validation = validateRegisterForm(form);
+      setErrors(validation.errors);
+      setFailure('');
+      if (!validation.isValid) return;
+      Keyboard.dismiss();
+      setBusy(true);
+      try {
+        await signUp(form.full_name, form.email, form.password);
+      } catch (error) {
+        setFailure(error.message || 'Gagal mendaftar. Coba lagi.');
+      } finally {
+        setBusy(false);
+      }
+    });
   }
 
   return (
     <Screen>
-      <Text accessibilityRole="header" style={ui.title}>
-        Buat akun
-      </Text>
-      <View style={ui.group}>
+      <View style={ui.tight}>
+        <Text accessibilityRole="header" style={ui.title}>
+          Buat Akun Baru
+        </Text>
+        <Text style={ui.body}>
+          Daftar akun SetaraSehat untuk menyimpan catatan kebiasaan dan target kesehatan pribadimu.
+        </Text>
+      </View>
+
+      <View style={ui.heroCard}>
         <Field
           label="Nama lengkap"
           autoComplete="name"
@@ -79,7 +88,7 @@ export default function RegisterScreen() {
           {...field('confirmPassword')}
         />
         <Notice error>{failure}</Notice>
-        <Action label="Daftar" busy={busy} onPress={submit} />
+        <Action label="Daftar" icon="person-add-outline" busy={busy} onPress={submit} />
       </View>
     </Screen>
   );

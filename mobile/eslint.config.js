@@ -8,7 +8,10 @@ module.exports = defineConfig([
     files: ['__tests__/**/*.js', '__mocks__/**/*.js'],
     languageOptions: {
       globals: {
+        __dirname: 'readonly',
         describe: 'readonly',
+        beforeAll: 'readonly',
+        afterAll: 'readonly',
         beforeEach: 'readonly',
         afterEach: 'readonly',
         test: 'readonly',

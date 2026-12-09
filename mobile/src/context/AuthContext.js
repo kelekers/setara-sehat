@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState, useCallback } from 'react';
+import { clearAllMemoryCache } from '../hooks/dataCache';
 import ApiService, { setAuthToken, setUnauthorizedHandler } from '../services/ApiService';
 import {
   clearStoredSession,
@@ -9,54 +10,77 @@ import {
 
 const AuthContext = createContext(null);
 
+export const SESSION_EXPIRED_NOTICE =
+  'Sesi login Anda berakhir atau tidak lagi valid. Silakan masuk kembali.';
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(null);
   const [isBootstrapping, setIsBootstrapping] = useState(true);
+  const [sessionNotice, setSessionNotice] = useState('');
+  const sessionVersionRef = useRef(0);
 
-  const clearSession = useCallback(async () => {
+  const clearSession = useCallback(async (notice = '') => {
+    sessionVersionRef.current += 1;
+    clearAllMemoryCache();
     setAuthToken(null);
     setToken(null);
     setUser(null);
+    setSessionNotice(notice);
     await clearStoredSession();
+  }, []);
+
+  const clearSessionNotice = useCallback(() => {
+    setSessionNotice('');
   }, []);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      clearSession();
+      clearSession(SESSION_EXPIRED_NOTICE);
     });
     return () => setUnauthorizedHandler(null);
   }, [clearSession]);
 
   useEffect(() => {
     let mounted = true;
+    const bootstrapVersion = sessionVersionRef.current;
+
     async function restoreSession() {
       try {
         const { jwt, parsedUser } = await readStoredSession();
+        if (!mounted || sessionVersionRef.current !== bootstrapVersion) return;
 
         if (jwt) {
           setAuthToken(jwt);
-          if (mounted) {
+          if (parsedUser) {
             setToken(jwt);
-            if (parsedUser) setUser(parsedUser);
+            setUser(parsedUser);
           }
-          // Verifikasi token di background (jika offline, tetap pertahankan sesi tersimpan)
+          // Verifikasi token di background (jika offline dengan user tersimpan, pertahankan sesi)
           try {
             const freshUser = await ApiService.getMe();
-            if (mounted) {
+            if (mounted && sessionVersionRef.current === bootstrapVersion) {
+              setToken(jwt);
               setUser(freshUser);
               await writeStoredUser(freshUser);
             }
           } catch {
-            // The request handler clears expired sessions. A network failure keeps the saved session.
+            // Jika 401, unauthorized handler sudah membersihkan sesi.
+            // Jika offline dan data user belum ada di penyimpanan, jangan biarkan token menggantung.
+            if (mounted && sessionVersionRef.current === bootstrapVersion && !parsedUser) {
+              setAuthToken(null);
+              setToken(null);
+              setUser(null);
+            }
           }
         }
       } catch {
-        // Ignore storage read errors
+        // Abaikan error pembacaan penyimpanan perangkat
       } finally {
         if (mounted) setIsBootstrapping(false);
       }
     }
+
     restoreSession();
     return () => {
       mounted = false;
@@ -64,10 +88,13 @@ export function AuthProvider({ children }) {
   }, [clearSession]);
 
   const persistSession = async (accessToken, userData) => {
+    sessionVersionRef.current += 1;
+    clearAllMemoryCache();
     await writeStoredSession(accessToken, userData);
     setAuthToken(accessToken);
     setToken(accessToken);
     setUser(userData);
+    setSessionNotice('');
   };
 
   const signIn = async (email, password) => {
@@ -83,7 +110,7 @@ export function AuthProvider({ children }) {
   };
 
   const signOut = async () => {
-    await clearSession();
+    await clearSession('');
   };
 
   return (
@@ -93,6 +120,8 @@ export function AuthProvider({ children }) {
         token,
         isAuthenticated: Boolean(token && user),
         isBootstrapping,
+        sessionNotice,
+        clearSessionNotice,
         signIn,
         signUp,
         signOut,

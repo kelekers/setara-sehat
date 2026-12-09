@@ -5,7 +5,7 @@ import { ErrorView, LoadingView } from '../../components/StateViews';
 import { useFocusedData } from '../../hooks/useFocusedData';
 import PartnerApiService from '../../services/PartnerApiService';
 import { COLORS, ui } from '../../theme/colors';
-import { titleCase } from '../../utils/format';
+import { formatCacheTime, titleCase } from '../../utils/format';
 
 export default function StoryDetailScreen({ navigation, route }) {
   const { storyId } = route.params || {};
@@ -16,6 +16,7 @@ export default function StoryDetailScreen({ navigation, route }) {
   const story = payload?.story;
   const meta = payload?.meta;
   const fromCache = Boolean(data?.fromCache || meta?.cached || meta?.degraded);
+  const cachedTime = formatCacheTime(data?.cachedAt);
   const destinations = story?.destinations || [];
 
   const openDestination = (destinationId) => {
@@ -41,11 +42,11 @@ export default function StoryDetailScreen({ navigation, route }) {
       ) : (
         <>
           {(fromCache || Boolean(data?.notice)) && (
-            <View style={styles.banner}>
-              <Text style={styles.bannerTitle}>
+            <View style={[styles.banner, meta?.degraded && styles.bannerDegraded]}>
+              <Text style={[styles.bannerTitle, meta?.degraded && { color: COLORS.warning }]}>
                 {meta?.degraded
                   ? 'Mode darurat · Menampilkan salinan cerita tersimpan'
-                  : 'Salinan di perangkat'}
+                  : `Salinan di perangkat${cachedTime ? ` · tersimpan ${cachedTime}` : ''}`}
               </Text>
               {Boolean(data?.notice || payload?.message) && (
                 <Text style={ui.meta}>{data?.notice || payload?.message}</Text>
@@ -53,56 +54,67 @@ export default function StoryDetailScreen({ navigation, route }) {
             </View>
           )}
 
-          <View style={ui.group}>
-            <Text style={[ui.meta, ui.accent]}>{titleCase(story.category || 'Budaya')}</Text>
+          <View style={ui.heroCard}>
+            <Text style={styles.metaPill}>
+              {titleCase(story.category || 'Budaya')} · Contoh JejakNusantara
+            </Text>
             <Text accessibilityRole="header" style={ui.title}>
               {story.title}
             </Text>
           </View>
 
-          <Text selectable style={ui.body}>
-            {story.narrative || 'Narasi cerita belum tersedia.'}
-          </Text>
-
-          <View style={[ui.rule, ui.listRow]}>
-            <Text style={ui.label}>Sumber cerita</Text>
+          <View style={ui.card}>
             <Text selectable style={ui.body}>
-              {story.source || 'JejakNusantara'}
+              {story.narrative || 'Narasi cerita belum tersedia.'}
+            </Text>
+          </View>
+
+          <View style={ui.card}>
+            <View style={ui.row}>
+              <View style={styles.infoIcon}>
+                <Icon name="book-outline" size={18} color={COLORS.primary} />
+              </View>
+              <Text style={ui.label}>Sumber cerita</Text>
+            </View>
+            <Text selectable style={ui.body}>
+              {story.source || 'JejakNusantara (contoh uji integrasi)'}
             </Text>
           </View>
 
           <View style={ui.group}>
             <Text accessibilityRole="header" style={ui.heading}>
-              Destinasi terkait
+              Destinasi Terkait
             </Text>
             {destinations.length === 0 ? (
-              <Text style={ui.meta}>Belum ada destinasi terkait untuk cerita ini.</Text>
+              <View style={ui.card}>
+                <Text style={ui.meta}>Belum ada destinasi terkait untuk cerita ini.</Text>
+              </View>
             ) : (
-              <View style={ui.rule}>
-                {destinations.map((dest) => (
-                  <Pressable
-                    key={dest.id}
-                    accessibilityRole="button"
-                    accessibilityHint="Buka detail destinasi terkait"
-                    onPress={() => openDestination(dest.id)}
-                    style={({ pressed }) => [ui.listRow, pressed && styles.pressed]}
-                  >
-                    <Text style={[ui.meta, ui.accent]}>
+              destinations.map((dest) => (
+                <Pressable
+                  key={dest.id}
+                  accessibilityRole="button"
+                  accessibilityHint="Buka detail destinasi terkait"
+                  onPress={() => openDestination(dest.id)}
+                  style={({ pressed }) => [ui.listCard, pressed && styles.pressed]}
+                >
+                  <View style={ui.rowBetween}>
+                    <Text style={styles.metaPill}>
                       {titleCase(dest.category || 'Wisata')}
                       {dest.region ? ` · ${dest.region}` : ''}
                     </Text>
-                    <View style={ui.row}>
-                      <Text style={[ui.label, ui.grow]}>{dest.name}</Text>
-                      <Icon name="chevron-forward" size={18} />
+                    <View style={styles.arrowCircle}>
+                      <Icon name="chevron-forward" size={15} color={COLORS.primary} />
                     </View>
-                    {Boolean(dest.description) && (
-                      <Text numberOfLines={2} style={ui.meta}>
-                        {dest.description}
-                      </Text>
-                    )}
-                  </Pressable>
-                ))}
-              </View>
+                  </View>
+                  <Text style={ui.subheading}>{dest.name}</Text>
+                  {Boolean(dest.description) && (
+                    <Text numberOfLines={2} style={ui.meta}>
+                      {dest.description}
+                    </Text>
+                  )}
+                </Pressable>
+              ))
             )}
           </View>
         </>
@@ -112,18 +124,49 @@ export default function StoryDetailScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  banner: {
+  metaPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.orchidSoft,
+    color: COLORS.primary,
+    fontSize: 12,
+    fontWeight: '700',
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  infoIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.orchidSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  arrowCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: COLORS.soft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  banner: {
+    backgroundColor: COLORS.orchidSoft,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 10,
-    padding: 12,
+    borderColor: COLORS.tintBorder,
+    borderRadius: 20,
+    padding: 15,
     gap: 4,
+  },
+  bannerDegraded: {
+    backgroundColor: COLORS.warningBg,
+    borderColor: COLORS.warningBorder,
   },
   bannerTitle: {
     color: COLORS.primary,
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: '700',
   },
-  pressed: { backgroundColor: COLORS.tint },
+  pressed: { backgroundColor: COLORS.orchidSoft },
 });

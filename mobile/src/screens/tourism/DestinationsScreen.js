@@ -2,6 +2,7 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Directory from '../../components/Directory';
 import { Icon } from '../../components/Controls';
+import { CACHE_KEYS } from '../../hooks/dataCache';
 import { useFocusedData } from '../../hooks/useFocusedData';
 import PartnerApiService from '../../services/PartnerApiService';
 import { COLORS, ui } from '../../theme/colors';
@@ -15,7 +16,9 @@ const BASE_FILTER_OPTIONS = [
 
 export default function DestinationsScreen({ navigation, route }) {
   const { search: query = '', filter = '' } = route.params || {};
-  const result = useFocusedData(PartnerApiService.getDestinations);
+  const result = useFocusedData(PartnerApiService.getDestinations, {
+    cacheKey: CACHE_KEYS.DESTINATIONS,
+  });
   const allItems = useMemo(() => result.data?.data || [], [result.data]);
 
   const filterOptions = useMemo(() => {
@@ -60,9 +63,26 @@ export default function DestinationsScreen({ navigation, route }) {
     );
   });
 
+  const demoPartnerBanner = (
+    <View style={ui.card}>
+      <View style={ui.row}>
+        <View style={styles.partnerIcon}>
+          <Icon name="compass-outline" size={18} color={COLORS.primary} />
+        </View>
+        <Text style={[ui.label, ui.grow]}>Integrasi JejakNusantara · Data contoh wisata</Text>
+      </View>
+      <Text style={ui.meta}>
+        Daftar destinasi dan cerita budaya berasal dari layanan mitra JejakNusantara (termasuk
+        lokasi fiktif untuk uji integrasi) yang dipadukan dengan faskes SetaraSehat.
+      </Text>
+    </View>
+  );
+
   return (
     <Directory
-      title="Destinasi wisata"
+      title="Destinasi Wisata"
+      subtitle="Jelajahi wisata, cerita budaya, dan faskes terdekat."
+      banner={demoPartnerBanner}
       query={query}
       onQuery={(search) => navigation.setParams({ search: String(search || '').slice(0, 100) })}
       searchLabel="Cari destinasi, wilayah, atau kategori"
@@ -74,21 +94,24 @@ export default function DestinationsScreen({ navigation, route }) {
       result={result}
       items={items}
       noun="destinasi"
+      emptyDescription="Belum ada destinasi yang tersedia dari JejakNusantara."
       renderItem={({ item }) => (
         <Pressable
           accessibilityRole="button"
-          accessibilityHint="Buka detail destinasi dan faskes terdekat"
+          accessibilityHint="Buka detail destinasi, cerita budaya, dan faskes terdekat"
           onPress={() => navigation.navigate('DestinationDetail', { destinationId: item.id })}
-          style={({ pressed }) => [ui.listRow, pressed && styles.pressed]}
+          style={({ pressed }) => [ui.listCard, pressed && styles.pressed]}
         >
-          <Text style={[ui.meta, ui.accent]}>
-            {titleCase(item.category || 'Wisata')}
-            {item.region ? ` · ${item.region}` : ''}
-          </Text>
-          <View style={ui.row}>
-            <Text style={[ui.heading, ui.grow]}>{item.name}</Text>
-            <Icon name="chevron-forward" size={18} />
+          <View style={ui.rowBetween}>
+            <Text style={styles.metaPill}>
+              {titleCase(item.category || 'Wisata')}
+              {item.region ? ` · ${item.region}` : ''}
+            </Text>
+            <View style={styles.arrowCircle}>
+              <Icon name="chevron-forward" size={15} color={COLORS.primary} />
+            </View>
           </View>
+          <Text style={ui.heading}>{item.name}</Text>
           {Boolean(item.description) && (
             <Text numberOfLines={2} style={ui.body}>
               {item.description}
@@ -100,4 +123,33 @@ export default function DestinationsScreen({ navigation, route }) {
   );
 }
 
-const styles = StyleSheet.create({ pressed: { backgroundColor: COLORS.tint } });
+const styles = StyleSheet.create({
+  partnerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.orchidSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  metaPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.orchidSoft,
+    color: COLORS.primary,
+    fontSize: 12,
+    fontWeight: '700',
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  arrowCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: COLORS.soft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: { backgroundColor: COLORS.orchidSoft },
+});

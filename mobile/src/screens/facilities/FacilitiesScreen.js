@@ -1,14 +1,26 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import Directory from '../../components/Directory';
 import { Icon } from '../../components/Controls';
 import { StatusBadge } from '../../components/StateViews';
+import {
+  CACHE_KEYS,
+  getCachedEntry,
+  isCacheFresh,
+  setCachedEntry,
+} from '../../hooks/dataCache';
 import { useFocusedData } from '../../hooks/useFocusedData';
 import ApiService from '../../services/ApiService';
 import PartnerApiService from '../../services/PartnerApiService';
 import { COLORS, ui } from '../../theme/colors';
-import { formatNumber, titleCase } from '../../utils/format';
+import {
+  describeBandungStatusBadge,
+  describeEmptyBandungHazards,
+  formatCacheTime,
+  formatNumber,
+  titleCase,
+} from '../../utils/format';
 
 const types = [
   ['', 'Semua'],
@@ -20,29 +32,87 @@ const types = [
 
 export default function FacilitiesScreen({ navigation, route }) {
   const { search: query = '', type = '' } = route.params || {};
-  const result = useFocusedData(ApiService.getFacilities);
-  const [mobility, setMobility] = useState(null);
+  const result = useFocusedData(ApiService.getFacilities, { cacheKey: CACHE_KEYS.FACILITIES });
+  const mobilitySeqRef = useRef(0);
+  const [mobilityState, setMobilityState] = useState(() => {
+    const cached = getCachedEntry(CACHE_KEYS.BANDUNG_MOBILITY);
+    return {
+      loading: !cached,
+      response: cached ? cached.data : null,
+      error: '',
+    };
+  });
 
   const loadMobility = useCallback(async () => {
+    const reqId = ++mobilitySeqRef.current;
+    setMobilityState((prev) => ({
+      ...prev,
+      loading: prev.response == null,
+      error: '',
+    }));
     try {
       const response = await PartnerApiService.getBandungMobilitySummary();
-      setMobility(response);
-    } catch {
-      setMobility(null);
+      setCachedEntry(CACHE_KEYS.BANDUNG_MOBILITY, response);
+      if (reqId === mobilitySeqRef.current) {
+        setMobilityState({ loading: false, response, error: '' });
+      }
+    } catch (err) {
+      if (reqId === mobilitySeqRef.current) {
+        setMobilityState((prev) => ({
+          loading: false,
+          response: prev.response,
+          error: err.message || 'Layanan kondisi jalan Lululala sementara tidak tersedia.',
+        }));
+      }
     }
   }, []);
 
   useFocusEffect(
     useCallback(() => {
-      loadMobility();
-    }, [loadMobility])
+      const cached = getCachedEntry(CACHE_KEYS.BANDUNG_MOBILITY);
+      if (cached && isCacheFresh(CACHE_KEYS.BANDUNG_MOBILITY)) {
+        setMobilityState((prev) =>
+          prev.response === cached.data && !prev.loading && !prev.error
+            ? prev
+            : { loading: false, response: cached.data, error: '' }
+        );
+        return undefined;
+      }
+
+      let active = true;
+      const reqId = ++mobilitySeqRef.current;
+      PartnerApiService.getBandungMobilitySummary()
+        .then((response) => {
+          setCachedEntry(CACHE_KEYS.BANDUNG_MOBILITY, response);
+          if (active && reqId === mobilitySeqRef.current) {
+            setMobilityState({ loading: false, response, error: '' });
+          }
+        })
+        .catch((err) => {
+          if (active && reqId === mobilitySeqRef.current) {
+            setMobilityState((prev) => ({
+              loading: false,
+              response: prev.response,
+              error: err.message || 'Layanan kondisi jalan Lululala sementara tidak tersedia.',
+            }));
+          }
+        });
+      return () => {
+        active = false;
+      };
+    }, [])
   );
 
-  useEffect(() => {
-    if (result.refreshing) {
-      loadMobility();
-    }
-  }, [result.refreshing, loadMobility]);
+  const combinedResult = useMemo(
+    () => ({
+      ...result,
+      refresh: () => {
+        result.refresh();
+        loadMobility();
+      },
+    }),
+    [result, loadMobility]
+  );
 
   const term = query.trim().toLowerCase();
   const items = (result.data?.data || []).filter(
@@ -51,32 +121,98 @@ export default function FacilitiesScreen({ navigation, route }) {
       (facility.name.toLowerCase().includes(term) || facility.district.toLowerCase().includes(term))
   );
 
+  const mobility = mobilityState.response;
   const summaryPayload = mobility?.data;
   const summaryStats = summaryPayload?.summary;
   const mobilityNotice = mobility?.notice || summaryPayload?.meta?.notice;
+  const mobilityCachedTime = formatCacheTime(mobility?.cachedAt);
+  const isMobilityDegraded = Boolean(summaryPayload?.meta?.degraded || mobilityState.error);
 
-  const mobilityBanner = summaryPayload ? (
-    <View style={styles.mobilityBanner}>
+  const mobilityBanner = (
+    <View
+      style={[
+        styles.mobilityCard,
+        isMobilityDegraded && !summaryPayload && styles.mobilityDegraded,
+      ]}
+    >
       <View style={ui.row}>
-        <Text style={[ui.meta, ui.accent, ui.grow]}>Kondisi Jalan Bandung · Lululala</Text>
-        <StatusBadge label={summaryPayload.status_label} />
+        <View
+          style={[
+            styles.bannerIcon,
+            isMobilityDegraded && { backgroundColor: COLORS.warningBg },
+          ]}
+        >
+          <Icon
+            name={isMobilityDegraded ? 'alert-circle-outline' : 'car-outline'}
+            size={18}
+            color={isMobilityDegraded ? COLORS.warning : COLORS.primary}
+          />
+        </View>
+        <Text style={[ui.label, ui.grow]}>Kondisi Jalan Bandung · Lululala</Text>
       </View>
-      {Boolean(summaryPayload.message) && <Text style={ui.meta}>{summaryPayload.message}</Text>}
-      {summaryStats && (
-        <Text style={ui.meta}>
-          {summaryStats.active_hazards} titik rawan aktif · {summaryStats.easing_hazards} mereda ·
-          Curah hujan {formatNumber(summaryStats.weather?.rain_mm ?? 0)} mm
-        </Text>
-      )}
-      {(mobility.fromCache || summaryPayload.meta?.degraded || mobilityNotice) && (
-        <Text style={ui.meta}>{mobilityNotice || 'Salinan kondisi jalan di perangkat'}</Text>
+
+      {mobilityState.loading && !summaryPayload ? (
+        <View style={ui.row}>
+          <ActivityIndicator size="small" color={COLORS.primary} />
+          <Text style={ui.meta}>Memuat ringkasan kondisi jalan…</Text>
+        </View>
+      ) : summaryPayload ? (
+        <>
+          <StatusBadge
+            label={describeBandungStatusBadge(
+              summaryPayload.status_label,
+              summaryStats?.active_hazards
+            )}
+          />
+          <Text style={ui.meta}>{describeEmptyBandungHazards(summaryPayload)}</Text>
+          {summaryStats && (
+            <Text style={ui.meta}>
+              {summaryStats.active_hazards} laporan aktif · {summaryStats.easing_hazards} mereda ·
+              Curah hujan {formatNumber(summaryStats.weather?.rain_mm ?? 0)} mm
+            </Text>
+          )}
+          {(mobility.fromCache || summaryPayload.meta?.degraded || mobilityNotice) && (
+            <Text style={styles.cacheMeta}>
+              {mobilityNotice ||
+                `Salinan kondisi jalan di perangkat${
+                  mobilityCachedTime ? ` (${mobilityCachedTime})` : ''
+                }`}
+            </Text>
+          )}
+          {Boolean(mobilityState.error) && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Muat ulang ringkasan kondisi jalan Lululala"
+              onPress={loadMobility}
+              style={styles.retryLink}
+            >
+              <Text style={[ui.meta, ui.accent]}>Gagal memperbarui · Muat ulang</Text>
+            </Pressable>
+          )}
+        </>
+      ) : (
+        <View style={ui.tight}>
+          <Text style={ui.meta}>
+            Ringkasan kondisi jalan dari Lululala sementara tidak tersedia ({mobilityState.error}).
+            Daftar dan kesiapan faskes SetaraSehat tetap dapat digunakan.
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Muat ulang ringkasan kondisi jalan Lululala"
+            onPress={loadMobility}
+            style={styles.retryLink}
+          >
+            <Text style={[ui.meta, ui.accent]}>Muat ulang kondisi jalan</Text>
+          </Pressable>
+        </View>
       )}
     </View>
-  ) : null;
+  );
 
   return (
     <Directory
-      title="Fasilitas kesehatan"
+      title="Fasilitas Kesehatan"
+      subtitle="Cek kesiapan layanan faskes dan kondisi akses jalan Bandung."
       banner={mobilityBanner}
       query={query}
       onQuery={(search) => navigation.setParams({ search })}
@@ -85,35 +221,39 @@ export default function FacilitiesScreen({ navigation, route }) {
       options={types}
       selected={type}
       onSelect={(value) => navigation.setParams({ type: value })}
-      result={result}
+      result={combinedResult}
       items={items}
       noun="fasilitas"
+      emptyDescription="Data fasilitas kesehatan belum tersedia dari SetaraSehat."
       renderItem={({ item }) => (
         <Pressable
           accessibilityRole="button"
-          accessibilityHint="Buka detail fasilitas"
+          accessibilityHint="Buka detail fasilitas dan kondisi rute"
           onPress={() =>
             navigation.navigate('FacilityDetail', {
               facility: item,
-              fromCache: result.data.fromCache,
+              fromCache: Boolean(result.data?.fromCache),
+              cachedAt: result.data?.cachedAt || null,
             })
           }
-          style={({ pressed }) => [ui.listRow, pressed && styles.pressed]}
+          style={({ pressed }) => [ui.listCard, pressed && styles.pressed]}
         >
-          <View style={ui.row}>
-            <Text style={[ui.heading, ui.grow]}>{item.name}</Text>
-            <Icon name="chevron-forward" size={18} />
+          <View style={ui.rowBetween}>
+            <Text style={styles.typePill}>
+              {types.find(([key]) => key === item.facility_type)?.[1] ||
+                titleCase(item.facility_type)}{' '}
+              · {item.district}
+            </Text>
+            <View style={styles.arrowCircle}>
+              <Icon name="chevron-forward" size={15} color={COLORS.primary} />
+            </View>
           </View>
-          <Text style={ui.meta}>
-            {types.find(([key]) => key === item.facility_type)?.[1] ||
-              titleCase(item.facility_type)}{' '}
-            · {item.district}
-          </Text>
+          <Text style={ui.heading}>{item.name}</Text>
           <StatusBadge label={item.readiness_status} />
           <View style={ui.row}>
             <Icon name="time-outline" size={16} color={COLORS.textMuted} />
             <Text style={[ui.meta, ui.grow]}>
-              {item.operating_hours || 'Jam buka belum tersedia'}
+              {item.operating_hours || 'Jam layanan belum tersedia'}
             </Text>
           </View>
         </Pressable>
@@ -123,13 +263,51 @@ export default function FacilitiesScreen({ navigation, route }) {
 }
 
 const styles = StyleSheet.create({
-  mobilityBanner: {
-    backgroundColor: COLORS.soft,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 10,
-    padding: 12,
-    gap: 4,
+  mobilityCard: {
+    ...ui.card,
+    gap: 8,
   },
-  pressed: { backgroundColor: COLORS.tint },
+  mobilityDegraded: {
+    backgroundColor: COLORS.warningBg,
+    borderColor: COLORS.warningBorder,
+  },
+  bannerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: COLORS.orchidSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  typePill: {
+    alignSelf: 'flex-start',
+    backgroundColor: COLORS.orchidSoft,
+    color: COLORS.primary,
+    fontSize: 12,
+    fontWeight: '700',
+    paddingHorizontal: 11,
+    paddingVertical: 4,
+    borderRadius: 999,
+    overflow: 'hidden',
+  },
+  arrowCircle: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: COLORS.soft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cacheMeta: {
+    color: COLORS.warning,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  retryLink: {
+    minHeight: 44,
+    justifyContent: 'center',
+    alignSelf: 'flex-start',
+  },
+  pressed: { backgroundColor: COLORS.orchidSoft },
 });

@@ -1,13 +1,22 @@
-import React from 'react';
-import { Text, useWindowDimensions } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  Keyboard,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { DefaultTheme, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon } from '../components/Controls';
 import { LoadingView } from '../components/StateViews';
+import { cardShadow, COLORS, pillShadow } from '../theme/colors';
 import { useAuth } from '../context/AuthContext';
-import { COLORS } from '../theme/colors';
+import { prefetchSecondaryTabs } from '../services/prefetchTabs';
 import LoginScreen from '../screens/auth/LoginScreen';
 import RegisterScreen from '../screens/auth/RegisterScreen';
 import WellbeingScreen from '../screens/wellbeing/WellbeingScreen';
@@ -23,24 +32,28 @@ import StoryDetailScreen from '../screens/tourism/StoryDetailScreen';
 const AuthStack = createNativeStackNavigator();
 const MainStack = createNativeStackNavigator();
 const Tab = createBottomTabNavigator();
+
 const theme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
     primary: COLORS.primary,
     background: COLORS.background,
-    card: COLORS.background,
+    card: COLORS.surface,
     text: COLORS.textPrimary,
     border: COLORS.border,
   },
 };
+
 const headers = {
   headerShadowVisible: false,
-  headerTintColor: COLORS.primary,
-  headerTitleStyle: { color: COLORS.textPrimary, fontSize: 18 },
+  headerStyle: { backgroundColor: COLORS.background },
+  headerTintColor: COLORS.textPrimary,
+  headerTitleStyle: { color: COLORS.textPrimary, fontSize: 17.5, fontWeight: '600' },
   headerBackTitle: 'Kembali',
   headerBackButtonDisplayMode: 'minimal',
 };
+
 const icons = {
   Beranda: ['home-outline', 'home'],
   Faskes: ['medkit-outline', 'medkit'],
@@ -49,36 +62,105 @@ const icons = {
   Profil: ['person-outline', 'person'],
 };
 
-function MainTabs() {
+function FloatingTabBar({ state, descriptors, navigation }) {
   const { bottom } = useSafeAreaInsets();
-  const { fontScale, width } = useWindowDimensions();
-  // Allow long accessibility labels to wrap on small devices.
-  const large = width / fontScale < 275;
+  const { width, fontScale } = useWindowDimensions();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardOpen(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardOpen(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  if (keyboardOpen) return null;
+
+  const compact = width / fontScale < 330;
+
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[styles.dockWrapper, { paddingBottom: Math.max(bottom, 12) }]}
+    >
+      <View style={styles.dockCapsule}>
+        {state.routes.map((route, index) => {
+          const isFocused = state.index === index;
+          const { options } = descriptors[route.key];
+          const label = options.title ?? route.name;
+
+          const onPress = () => {
+            const event = navigation.emit({
+              type: 'tabPress',
+              target: route.key,
+              canPreventDefault: true,
+            });
+            if (!isFocused && !event.defaultPrevented) {
+              navigation.navigate(route.name);
+            }
+          };
+
+          const onLongPress = () => {
+            navigation.emit({
+              type: 'tabLongPress',
+              target: route.key,
+            });
+          };
+
+          return (
+            <Pressable
+              key={route.key}
+              accessibilityRole="tab"
+              accessibilityState={isFocused ? { selected: true } : {}}
+              accessibilityLabel={label}
+              onPress={onPress}
+              onLongPress={onLongPress}
+              style={({ pressed }) => [
+                styles.dockItem,
+                isFocused ? styles.dockItemActive : styles.dockItemInactive,
+                pressed && { opacity: 0.78 },
+              ]}
+            >
+              <Icon
+                name={icons[route.name][isFocused ? 1 : 0]}
+                size={20}
+                color={isFocused ? COLORS.textPrimary : COLORS.textMuted}
+              />
+              {!compact && (
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.dockLabel,
+                    isFocused ? styles.dockLabelActive : styles.dockLabelInactive,
+                  ]}
+                >
+                  {label}
+                </Text>
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+function MainTabs() {
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      prefetchSecondaryTabs();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, []);
+
   return (
     <Tab.Navigator
-      screenOptions={({ route }) => ({
-        headerShown: false,
-        tabBarHideOnKeyboard: true,
-        tabBarLabelPosition: 'below-icon',
-        tabBarActiveTintColor: COLORS.primary,
-        tabBarInactiveTintColor: COLORS.textMuted,
-        tabBarStyle: {
-          backgroundColor: COLORS.surface,
-          borderTopColor: COLORS.border,
-          height: bottom + Math.max(58, 40 + Math.ceil((large ? 28 : 16) * fontScale)),
-          paddingBottom: bottom + 3,
-          paddingTop: 3,
-        },
-        tabBarAccessibilityLabel: route.name,
-        tabBarLabel: ({ color }) => (
-          <Text style={{ fontSize: 12, fontWeight: '600', textAlign: 'center', color }}>
-            {route.name}
-          </Text>
-        ),
-        tabBarIcon: ({ color, focused }) => (
-          <Icon name={icons[route.name][focused ? 1 : 0]} size={21} color={color} />
-        ),
-      })}
+      tabBar={(props) => <FloatingTabBar {...props} />}
+      screenOptions={{ headerShown: false }}
     >
       <Tab.Screen name="Beranda" component={WellbeingScreen} />
       <Tab.Screen name="Faskes" component={FacilitiesScreen} />
@@ -90,42 +172,48 @@ function MainTabs() {
 }
 
 export default function RootNavigator() {
-  const { isAuthenticated, isBootstrapping } = useAuth();
-  if (isBootstrapping) return <LoadingView message="Menyiapkan SetaraSehat…" />;
+  const { user, isAuthenticated, isBootstrapping } = useAuth();
+  if (isBootstrapping) {
+    return (
+      <View style={{ flex: 1, backgroundColor: COLORS.background }}>
+        <LoadingView message="Menyiapkan SetaraSehat…" />
+      </View>
+    );
+  }
   return (
     <NavigationContainer theme={theme}>
       {isAuthenticated ? (
-        <MainStack.Navigator screenOptions={headers}>
+        <MainStack.Navigator key={user?.id || 'authenticated'} screenOptions={headers}>
           <MainStack.Screen name="MainTabs" component={MainTabs} options={{ headerShown: false }} />
           <MainStack.Screen
             name="LogForm"
             component={LogFormScreen}
-            options={{ title: 'Catatan harian' }}
+            options={{ title: 'Catatan Harian' }}
           />
           <MainStack.Screen
             name="FacilityDetail"
             component={FacilityDetailScreen}
-            options={{ title: 'Detail faskes' }}
+            options={{ title: 'Detail Faskes' }}
           />
           <MainStack.Screen
             name="DestinationDetail"
             component={DestinationDetailScreen}
-            options={{ title: 'Detail wisata' }}
+            options={{ title: 'Detail Wisata' }}
           />
           <MainStack.Screen
             name="StoryDetail"
             component={StoryDetailScreen}
-            options={{ title: 'Cerita budaya' }}
+            options={{ title: 'Cerita Budaya' }}
           />
           <MainStack.Screen
             name="ArticleDetail"
             component={ArticleDetailScreen}
-            options={{ title: 'Baca artikel' }}
+            options={{ title: 'Baca Artikel' }}
           />
           <MainStack.Screen
             name="ProfileEdit"
             component={ProfileEditScreen}
-            options={{ title: 'Edit profil' }}
+            options={{ title: 'Edit Profil' }}
           />
         </MainStack.Navigator>
       ) : (
@@ -141,3 +229,59 @@ export default function RootNavigator() {
     </NavigationContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  dockWrapper: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 14,
+    paddingTop: 6,
+    alignItems: 'center',
+  },
+  dockCapsule: {
+    width: '100%',
+    maxWidth: 460,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    padding: 7,
+    borderRadius: 999,
+    backgroundColor: 'rgba(241, 234, 249, 0.94)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.96)',
+    ...cardShadow,
+  },
+  dockItem: {
+    flex: 1,
+    minHeight: 54,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 6,
+    paddingHorizontal: 4,
+    gap: 2,
+  },
+  dockItemActive: {
+    backgroundColor: COLORS.surface,
+    ...pillShadow,
+  },
+  dockItemInactive: {
+    backgroundColor: 'rgba(195, 182, 214, 0.22)',
+  },
+  dockLabel: {
+    fontSize: 10.5,
+    lineHeight: 13,
+    textAlign: 'center',
+  },
+  dockLabelActive: {
+    color: COLORS.textPrimary,
+    fontWeight: '700',
+  },
+  dockLabelInactive: {
+    color: COLORS.textMuted,
+    fontWeight: '600',
+  },
+});

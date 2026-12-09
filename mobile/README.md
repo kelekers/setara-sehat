@@ -1,109 +1,137 @@
-# SetaraSehat Mobile · PWAM
+# SetaraSehat Mobile — II3140 PWAM
 
-Aplikasi Android untuk mencatat aktivitas, air minum, dan tidur, membandingkan kesiapan fasilitas kesehatan, serta membaca artikel kesehatan. Proyek memakai Expo SDK 58 dan React Native 0.88. Pintu masuknya adalah `index.js → App.js → RootNavigator`. Empat tab dan halaman detail menggunakan React Navigation. Folder `src/app/` berisi templat Expo Router terpisah.
+Aplikasi Android **SetaraSehat** untuk memantau kebiasaan hidup sehat harian (aktivitas fisik, air minum, tidur, keluhan), memeriksa kesiapan fasilitas kesehatan beserta kondisi akses jalan Bandung, menelusuri destinasi wisata dan faskes terdekat, serta membaca artikel kesehatan terkurasi.
 
-## Coba di Android
+- **Stack aktual:** Expo SDK 58 · React Native 0.88 · React Navigation v7 (Native Stack + 5 Bottom Tabs)
+- **Entry point aktual:** `index.js` → `App.js` → `src/navigation/RootNavigator.js`
+- **Lima tab utama:** `Beranda`, `Faskes`, `Wisata`, `Artikel`, `Profil`
+- **Catatan folder templat:** Folder `src/app/` adalah sisa templat Expo Router yang tidak dijalankan saat runtime (`package.json` memakai `"main": "index.js"`).
 
-Gunakan Expo Go untuk Android yang mendukung SDK 58. Sambungkan HP dan laptop ke Wi-Fi yang sama. Akun demo yang dibuat oleh FastAPI adalah **demo@setarasehat.id** dengan kata sandi **SetaraSehat2026!**. Tombol **Gunakan akun demo** langsung masuk menggunakan akun tersebut. [Expo Go untuk SDK 58](https://expo.dev/go?sdkVersion=58&platform=android&device=true)
+---
 
-1. Dari root repositori, pasang dependensi sesuai lockfile. Versi yang dipakai saat pengujian adalah Node 24.19 dan npm 11.17.
+## Endpoint Produksi HTTPS & Akun Demo
+
+- **API Inti SetaraSehat (STB):** `https://jinpachi.stei.fun` (Swagger: `https://jinpachi.stei.fun/api/docs`)
+- **Layanan Integrasi (Railway):** `https://setara-sehat-production.up.railway.app`
+  - **Mitra 1 — JejakNusantara:** destinasi wisata, cerita budaya, dan daftar faskes SetaraSehat terdekat di sekitar destinasi.
+  - **Mitra 2 — Lululala:** ringkasan kondisi jalan Bandung (`bandung-summary`) dan analisis risiko rute menuju faskes (`facility-route-risk/{facility_id}`).
+- **Akun Demo Resmi Pengujian:**
+  - Email: `demo@setarasehat.id`
+  - Kata sandi: `SetaraSehat2026!`
+  - Atau tekan tombol **Masuk dengan akun demo** pada layar Masuk.
+- **Keamanan:** Tidak ada API key mitra, token JWT, atau rahasia lain yang ditanam di kode maupun bundle Expo. Autentikasi pengguna memakai header `Authorization: Bearer <JWT>` untuk endpoint privat SetaraSehat, sedangkan akses ke API mitra diisolasi di layanan integrasi Railway.
+
+---
+
+## Menjalankan Aplikasi Secara Lokal
+
+Prasyarat yang terverifikasi: Node.js 24.x dan npm 11.x.
+
+1. Pasang dependensi dari lockfile:
 
    ```powershell
    cd mobile
    npm ci
    ```
 
-2. Atur **satu** nilai di `mobile/.env.local`. Pada checkout baru, salin `.env.example` ke `.env.local`. Isi alamat dasar FastAPI tanpa akhiran `/api`. Contoh di bawah memakai IPv4 adaptor **Wi-Fi** laptop saat pengujian. Gunakan `ipconfig` untuk melihat alamatnya jika berganti jaringan.
+2. Buat `mobile/.env.local` dari `.env.example` dan isi kedua alamat dasar API (tanpa akhiran `/api`):
 
    ```dotenv
-   EXPO_PUBLIC_API_URL=http://192.168.1.62:8000
+   EXPO_PUBLIC_API_URL=https://jinpachi.stei.fun
+   EXPO_PUBLIC_INTEGRATION_API_URL=https://setara-sehat-production.up.railway.app
    ```
 
-   Jika memakai STB, isi nilai yang sama dengan alamat HTTPS aktif dari Abhin. Uji dengan membuka `<alamat-api>/api/health` dari browser HP. Respons yang benar memuat `"status":"ok"` dan `"service":"setarasehat-core"`. Quick Tunnel lama sempat menjawab 200, kemudian mengembalikan HTTP 530 saat login dan pada health check ulang. [Variabel lingkungan Expo](https://docs.expo.dev/guides/environment-variables/)
+   > Jika sedang menguji backend lokal di LAN, ganti `EXPO_PUBLIC_API_URL` dengan IPv4 Wi-Fi laptop (mis. `http://192.168.1.62:8000`) dan jalankan ulang Metro agar nilai baru terbaca.
 
-3. Untuk **API di laptop**, jalankan perintah berikut dari `mobile/` di PowerShell. Laptop pengujian sudah memiliki `uv`. Perintah ini memasang dependensi Python sesuai `core-service/requirements.txt` di lingkungan terisolasi, lalu menjalankan FastAPI milik proyek. Biarkan terminal ini terbuka. Jika memakai STB yang aktif, langsung ke langkah 4.
-
-   ```powershell
-   uv run --no-project --python 3.13 --with-requirements ../core-service/requirements.txt python -B scripts/start-local-api.py 192.168.1.62
-   ```
-
-   Data demo lokal disimpan di `mobile/.expo/pwam-demo.sqlite3`. Akun demo tersedia sejak server pertama kali dijalankan. Catatan tetap tersimpan setelah server dimulai ulang. Server uji membuat kunci sesi baru pada startup jika `JWT_SECRET` belum diatur, sehingga kamu mungkin perlu masuk kembali.
-
-4. Buka PowerShell kedua di `mobile/`, lalu jalankan Metro. Pilih IP Wi-Fi yang sama dengan yang bisa dibuka dari HP. Pengaturan hostname ini membantu Windows yang juga mempunyai adaptor VMware atau VirtualBox.
+3. Jalankan Expo Go (Android SDK 58):
 
    ```powershell
-   $env:REACT_NATIVE_PACKAGER_HOSTNAME = '192.168.1.62'
    npx expo start --go --lan --port 8081 --clear
    ```
 
-5. Buka Expo Go, pilih **Scan QR code**, lalu pindai QR di terminal. Untuk sesi contoh ini, alamat manualnya `exp://192.168.1.62:8081`. Pilih **Gunakan akun demo** atau **Daftar**. Setelah mengganti `.env.local`, hentikan Metro dengan Ctrl+C dan ulangi langkah 4 agar bundel membaca alamat baru. [Menjalankan proyek Expo](https://docs.expo.dev/get-started/start-developing/)
+4. Pindai QR dari aplikasi **Expo Go (SDK 58)** pada HP Android di jaringan Wi-Fi yang sama.
 
-Roda gigi **Tools** pada screenshot awal sesuai dengan tombol mengambang Developer Menu milik Expo. Untuk menyembunyikannya saat merekam demo pengembangan, buka Developer Menu dan matikan **Tools button**. [Penjelasan Expo tentang ikon roda gigi](https://docs.expo.dev/tutorial/create-your-first-app/#what-is-the-gear-icon)
+---
 
-### Jika QR atau login gagal
+## Build APK Release (`Aplikasi_Release.apk`) dengan EAS
 
-| Yang diperiksa dari HP | Hasil yang diharapkan | Jika gagal |
-| --- | --- | --- |
-| Buka `http://192.168.1.62:8081/status` | `packager-status:running` | Periksa terminal Metro, IP Wi-Fi, jaringan yang sama, dan akses Node pada jaringan privat Windows. |
-| Buka `http://192.168.1.62:8000/api/health` atau URL health STB | JSON SetaraSehat | Periksa terminal FastAPI dan port 8000, atau minta URL HTTPS STB yang masih aktif. Alamat `localhost` pada HP menunjuk ke HP itu sendiri. |
-| Keduanya berhasil, tetapi akun gagal masuk | Login demo membuka Beranda | Cek `.env.local`, mulai ulang Metro, lalu pindai QR lagi. HTTP 401 pada login berarti server menolak kredensial. HTTP 530 berbentuk HTML berasal dari tunnel. |
+Konfigurasi rilis sudah disiapkan pada [app.json](./app.json) (`android.package: "id.stei.setarasehat"`, 6 aset ikon/adaptive-icon/monochrome/splash kustom SetaraSehat) dan [eas.json](./eas.json) (profil `production` bertipe `apk` dengan kedua URL produksi HTTPS).
 
-## Perilaku layar dan sumber data
+> **Catatan:** Expo Go dan `expo export` lokal **bukan** pengganti bukti `Aplikasi_Release.apk` terpasang. Jalankan langkah berikut dari terminal pribadi pemilik akun Expo/EAS:
 
-| Layar | Yang bisa ditunjukkan saat demo |
-| --- | --- |
-| Beranda dan catatan harian | Catatan terbaru menampilkan tanggal, tiga kebiasaan, skor, dan status. **Catat hari ini** membuka form dengan satuan dan validasi dekat isian. Sesudah disimpan, tampil evaluasi dan rekomendasi dari FastAPI. Riwayat diperbarui saat kembali. |
-| Faskes | Cari nama atau kecamatan dan pilih jenis fasilitas. Setiap baris memuat kesiapan dan jam buka. Ketuk sekali untuk melihat layanan dan mengirim konfirmasi. Respons server memperbarui kesiapan. |
-| Artikel | Cari judul atau topik. Ketuk artikel untuk membaca seluruh ringkasan yang disediakan API, berikut sumber dan tanggalnya. Skor kurasi ada di detail. |
-| Profil | Identitas akun dan target harian dapat dibaca sebelum membuka **Edit profil dan target**. Satuan mengikuti schema FastAPI dan nilai desimal menerima koma atau titik. |
-| Saat luring | Daftar faskes dan artikel yang pernah berhasil dimuat tetap bisa dicari dan diberi label **Salinan di perangkat**. Form mempertahankan isian saat pengiriman gagal. Beranda menyediakan **Coba lagi**. |
+1. Login ke akun EAS Expo:
 
-Login, profil, catatan, artikel, daftar faskes, dan konfirmasi memakai API SetaraSehat. FastAPI mengisi fasilitas, artikel, dan akun awal dengan data contoh. Kesiapan pada database demo digunakan untuk pengujian.
+   ```powershell
+   cd mobile
+   npx eas-cli login
+   npx eas-cli whoami
+   ```
 
-Suhu berasal dari API publik Open-Meteo untuk kecamatan yang koordinatnya tersedia. Jika permintaan gagal atau kecamatan di luar cakupan, aplikasi menampilkan bahwa suhu belum tersedia. Form dapat menyertakan suhu publik atau pengukuran yang dimasukkan sendiri. AQI kosong tidak dikirim. Aplikasi juga menampilkan keadaan kosong untuk laporan akses jalan hingga ada layanan kelompok mitra.
+2. Kaitkan proyek EAS (hanya sekali jika `app.json` belum memiliki `extra.eas.projectId`; jangan ubah `android.package`):
 
-Dua hal perlu dibahas dengan Abhin. Schema `POST /api/wellbeing/logs` mengisi suhu 26 °C dan AQI 50 saat field tidak dikirim. Field nullable atau metadata sumber akan memungkinkan riwayat membedakan pengukuran dan nilai bawaan. `GET /api/facilities/{id}/readiness` memerlukan kunci kelompok mitra. Mobile memakai kesiapan dari daftar faskes dan respons `POST /api/facilities/{id}/confirmations` dengan JWT pengguna. [Schema wellbeing](../core-service/app/modules/wellbeing/schemas.py) · [Router faskes](../core-service/app/modules/curation/router.py)
+   ```powershell
+   npx eas-cli init
+   ```
 
-Pada hasil evaluasi, `suggested_facility_name` memuat nama, status, dan skor dalam satu teks. Tombol rujukan memakai bagian nama untuk membuka hasil pencarian. ID faskes dan artikel pada respons evaluasi akan memudahkan navigasi langsung bila ada nama yang sama.
+3. Bangun APK rilis produksi:
 
-## Hasil pengujian · 23 November 2026
+   ```powershell
+   npx eas-cli build --platform android --profile production
+   ```
 
-Baseline commit `0d657ff` memiliki 11 tes Jest yang lulus. TypeScript melaporkan tiga kesalahan pada templat web. Perintah `expo lint` memulai penyiapan ESLint karena checkout awal belum menyertakan konfigurasinya. Pemeriksaan dependensi Expo menunjukkan AsyncStorage 3.1.1 sementara Expo Go SDK 58 menyertakan 2.2.0.
+   - Jika diminta membuat Android Keystore baru oleh EAS, pilih **Generate a new Android Keystore** (managed oleh EAS).
+   - Setelah selesai, unduh berkas `.apk` dari tautan build EAS yang muncul di terminal lalu simpan/ganti nama sesuai ketentuan pengumpulan: **`Aplikasi_Release.apk`**.
 
-| Pemeriksaan dari `mobile/` | Hasil sesudah perubahan |
-| --- | --- |
-| `npm ci --no-audit --no-fund` | Instalasi dari lockfile akhir lulus di direktori kosong. |
-| `npm test -- --runInBand` | 19 tes lulus. Termasuk JWT, cache rusak atau luring, respons tunnel HTML, pencarian faskes rujukan, desimal Indonesia, suhu nol, dan AQI kosong. |
-| `npm run lint -- --no-cache` dan `npx eslint . --no-cache` | Lulus. Pemeriksaan kedua mencakup tes serta berkas JS di root. |
-| `npx tsc --noEmit` | Lulus untuk berkas TypeScript yang tercakup dalam tsconfig. Layar aktif ditulis dalam JavaScript dan diperiksa oleh ESLint, Metro, serta uji alur. |
-| `npx expo install --check` dan `npx expo-doctor` | Versi paket sesuai. Expo Doctor lulus 20/20. |
-| `npx expo export --platform android --output-dir .expo/qa-android --max-workers 2` | Bundel Android Hermes berhasil diekspor secara lokal. |
-| Metro pada LAN | Manifest SDK 58 membuka `index` dan permintaan bundel Android berhasil. QR lokal berisi URL peluncuran Android yang diberikan Metro. |
+---
 
-Uji alur berikut dijalankan di Chromium pada laptop dengan UI React Native Web selebar 360 dan backend FastAPI asli di LAN. Akun dan konfirmasi yang dipakai adalah data uji lokal.
+## Cara Menguji Dua Integrasi & Penanganan Gangguan
 
-| Alur | Hasil yang diamati |
-| --- | --- |
-| Registrasi, login demo, pemulihan sesi, logout, login ulang | Registrasi 201, login dan pembacaan identitas 200. Memuat ulang mempertahankan sesi. Sesudah logout, memuat ulang membuka layar masuk. |
-| Catatan kosong → validasi → simpan → Beranda | Form meminta angka yang kosong. Input 35 menit, 1,5 liter, dan 7,5 jam menghasilkan POST 201, evaluasi, dan riwayat dengan nilai yang sama. |
-| Cari faskes, filter RSUD, buka detail, konfirmasi | Nama panjang membungkus. Konfirmasi lokal pada Puskesmas Ciwidey menghasilkan 201. Kembali memulihkan daftar dengan pencarian sebelumnya. |
-| Artikel dan profil | Detail artikel menampilkan seluruh ringkasan dan sumber. Target air 8 liter ditolak dekat isian, 2,7 liter disimpan dengan PUT 200 dan muncul di Profil. |
-| Rujukan setelah menyimpan catatan | Dua pintasan hasil evaluasi membuka artikel yang disarankan dan Puskesmas Dago (Coblong) pada tab yang sesuai. |
-| Jaringan gagal dan pulih | Ketika request API diblokir, Artikel dan Faskes membaca cache. Beranda menampilkan error. Setelah koneksi dipulihkan, **Coba lagi** memuat riwayat. |
-| Ukuran layar dan teks | Tampilan 360 × 800 dan simulasi teks browser 150% diperiksa. Empat tab bisa disentuh, nama faskes panjang terbaca, dan Simpan dapat dijangkau pada viewport yang dipendekkan menjadi 360 × 420. |
+### 1. Integrasi JejakNusantara (Tab `Wisata`)
+1. Buka tab **Wisata** → pastikan daftar destinasi tampil beserta penanda data contoh JejakNusantara.
+2. Pilih **Lembah Ranu** → periksa info kunjungan, `meta.notice` koordinat demo, daftar **Faskes Terdekat SetaraSehat** (terdekat: **RSUP Dr. Hasan Sadikin Bandung**), dan **Cerita Budaya Terkait**.
+3. Ketuk **Tradisi Lentera** untuk membuka detail cerita budaya dan menavigasi kembali ke destinasi terkait.
+4. Dari **Lembah Ranu**, ketuk salah satu faskes di daftar **Faskes Terdekat SetaraSehat** → langsung membuka **Detail Faskes**.
 
-### Checklist di HP Android
+### 2. Integrasi Lululala (Tab `Faskes` → `Detail Faskes`)
+1. Buka tab **Faskes** → periksa kartu **Kondisi Jalan Bandung · Lululala** di bagian atas daftar (jika `0` laporan aktif, label tampil jujur sebagai *Belum ada laporan aktif*).
+2. Ketuk **RSUP Dr. Hasan Sadikin Bandung** → periksa kesiapan, jam layanan, layanan tersedia, lalu gulir ke kartu **Kondisi Rute (Lululala)**.
+3. Perhatikan asal contoh bawaan **ITB Ganesha** (`~1,5 km`), mode perhitungan **Estimasi koridor (radius 500 m)**, dan catatan bahwa belum adanya laporan cocok bukan jaminan rute bebas hambatan.
+4. Ganti chip titik asal contoh ke **Antapani** (`~7,1 km`) atau **Alun-Alun Bandung** untuk melihat pembaruan rute.
+5. Jika Lululala gagal/terdegradasi, informasi kesiapan, jam layanan, dan form konfirmasi faskes SetaraSehat tetap dapat digunakan penuh.
 
-- [ ] Masuk dengan akun demo, tutup dan buka kembali aplikasi untuk mengecek sesi.
-- [ ] Simpan satu catatan, periksa evaluasi dan tiga nilainya di Beranda. Coba ketuk Simpan saat keyboard terbuka.
-- [ ] Cari faskes, buka detail, lalu gunakan tombol Back Android. Kirim konfirmasi hanya ke database uji.
-- [ ] Buka artikel hingga sumber dan tanggal terlihat, lalu kembali ke daftar.
-- [ ] Edit target di Profil dan periksa nilainya setelah disimpan.
-- [ ] Muat daftar, putus jaringan, cek cache dan pesan error, lalu sambungkan kembali dan tekan **Coba lagi**.
-- [ ] Perbesar ukuran teks Android, cek tab, filter, dan nama panjang. Keluar dari akun dan pastikan layar Masuk terbuka.
+### 3. Checklist Verifikasi di HP Android (APK Rilis Terpasang)
+- [ ] Pasang `Aplikasi_Release.apk` di HP Android, pastikan ikon launcher & splash screen menampilkan perisai **SetaraSehat** (`#6E46A6`, bukan logo Expo).
+- [ ] Login dengan akun demo, tutup paksa aplikasi, lalu buka lagi → sesi pulih otomatis ke Beranda.
+- [ ] Catat kebiasaan harian di Beranda (`30` menit, `1,5` liter, `7,5` jam) → evaluasi preventif tampil beserta catatan non-diagnosis dan riwayat Beranda diperbarui.
+- [ ] Uji alur **JejakNusantara**: `Wisata → Lembah Ranu → Tradisi Lentera → Kembali → Faskes Terdekat → Detail Faskes`.
+- [ ] Uji alur **Lululala**: `Faskes → RSUP Dr. Hasan Sadikin Bandung → ganti titik asal ITB Ganesha ke Antapani`.
+- [ ] Uji **satu kondisi gagal yang tertangani**: nyalakan **Airplane Mode** setelah memuat daftar Faskes/Wisata/Artikel → tarik refresh untuk melihat banner **Salinan di perangkat (pukul ...)**, buka panel rute atau Beranda untuk melihat pesan galat berbahasa Indonesia + tombol **Coba lagi / Muat ulang rute**, lalu matikan Airplane Mode dan tekan tombol muat ulang hingga pulih.
+- [ ] Periksa tombol **Back** Android, kenyamanan pada layar sempit & ukuran font sistem besar, lalu lakukan **Keluar dari akun** dan pastikan kembali ke layar Masuk tanpa menyisakan data akun lama.
 
-## Sisa deliverable PWAM
+---
 
-- **Minggu 14, 23–29 November.** Coba di HP fisik dan minta URL HTTPS STB aktif dari Abhin. Ulangi health check, login, serta uji API sendiri melalui deployment tersebut.
-- **Minggu 15, 30 November–6 Desember.** Sepakati kontrak dan akses melalui Registry dengan sedikitnya dua kelompok lain. Implementasikan layanan nyata, lalu catat kasus sukses, data kosong, timeout, dan pemulihan untuk masing-masing layanan. Open-Meteo adalah API publik.
-- **Minggu 16, 7–13 Desember.** Finalisasi ikon dan splash, kaitkan proyek EAS yang benar, gunakan URL HTTPS, bangun dan uji `Aplikasi_Release.apk`, lengkapi README dan laporan testing, lalu rekam demo bersama. Tenggat pada slide 24 adalah **13 Desember 2026 pukul 23.59 WIB**.
+## Perintah Pengujian Otomatis
+
+```powershell
+cd mobile
+npm test -- --runInBand
+$env:EXPO_NO_TELEMETRY = '1'; npx eslint . --no-cache
+npx tsc --noEmit
+```
+
+Dokumen pendukung PWAM:
+- Laporan Kebutuhan & Pengujian (sumber Markdown): [docs/LAPORAN_TESTING_PWAM.md](./docs/LAPORAN_TESTING_PWAM.md)
+- Laporan Pengujian PDF: [docs/Laporan_Testing_SetaraSehat_PWAM.pdf](./docs/Laporan_Testing_SetaraSehat_PWAM.pdf)
+- Panduan Video Kelompok, Demo 4:30–5:00 & Q&A Dosen: [docs/PANDUAN_DEMO_DAN_QA_PWAM.md](./docs/PANDUAN_DEMO_DAN_QA_PWAM.md)
+
+---
+
+## Troubleshooting
+
+| Gejala | Penyebab Umum | Solusi |
+| :--- | :--- | :--- |
+| Error *"Alamat API integrasi belum diatur"* | `EXPO_PUBLIC_INTEGRATION_API_URL` kosong di `.env.local` | Tambahkan `EXPO_PUBLIC_INTEGRATION_API_URL=https://setara-sehat-production.up.railway.app` di `mobile/.env.local`, lalu mulai ulang Metro dengan `--clear`. |
+| Muncul pesan *"Server tidak mengirim data SetaraSehat"* | Gateway/tunnel mengembalikan halaman HTML alih-alih JSON | Cek `<URL>/api/health` atau `<INTEGRATION_URL>/health` di browser; pastikan alamat HTTPS aktif dan tanpa akhiran `/api`. |
+| HTTP 429 (*"Permintaan terlalu cepat"*) | Batas permintaan rate-limit gateway terpicu | Tunggu sesuai detik `Retry-After` yang ditampilkan; daftar Faskes/Artikel/Wisata tetap menampilkan salinan cache bila tersedia. |
+| `npx expo lint` gagal `EPERM` pada `.expo/state.json` | Izin tulis telemetri Expo di lingkungan terbatas | Jalankan `$env:EXPO_NO_TELEMETRY = '1'; npx eslint . --no-cache`. |
+| Metro tidak bisa diakses dari HP pada LAN | IP adaptor virtual (VMware/WSL) terpilih otomatis | Set `$env:REACT_NATIVE_PACKAGER_HOSTNAME = '<IP-WiFi-Laptop>'` sebelum `npx expo start`. |
