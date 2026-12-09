@@ -6,8 +6,15 @@ import ApiService, {
 } from '../src/services/ApiService';
 import PartnerApiService from '../src/services/PartnerApiService';
 
-function response(status, data) {
-  return { ok: status < 400, status, text: async () => JSON.stringify(data) };
+function response(status, data, headers = {}) {
+  return {
+    ok: status < 400,
+    status,
+    headers: {
+      get: (name) => headers[name] ?? headers[name.toLowerCase()] ?? null,
+    },
+    text: async () => JSON.stringify(data),
+  };
 }
 
 describe('ApiService dan sumber cuaca', () => {
@@ -74,6 +81,35 @@ describe('ApiService dan sumber cuaca', () => {
     global.fetch.mockRejectedValueOnce(new Error('Timeout'));
     await expect(PartnerApiService.getLocalEnvironmentInfo('Ciwidey')).resolves.toEqual({
       temperatureC: null,
+    });
+  });
+
+  test('HTTP 429 dengan Retry-After memberi pesan ramah dan memakai cache bila tersedia', async () => {
+    global.fetch.mockResolvedValueOnce(
+      response(429, { detail: 'Too many requests' }, { 'Retry-After': '15' })
+    );
+    await expect(ApiService.login('demo@setarasehat.id', 'SetaraSehat2026!')).rejects.toMatchObject({
+      status: 429,
+      message: expect.stringContaining('15 detik'),
+    });
+
+    const cachedArticles = [{ id: 'art-1', title: 'Artikel cache', topic: 'demam' }];
+    AsyncStorage.getItem.mockResolvedValueOnce(JSON.stringify(cachedArticles));
+    global.fetch.mockResolvedValueOnce(
+      response(429, { detail: 'Rate limit' }, { 'Retry-After': '10' })
+    );
+    await expect(ApiService.getArticles()).resolves.toMatchObject({
+      data: cachedArticles,
+      fromCache: true,
+      notice: expect.stringContaining('10 detik'),
+    });
+  });
+
+  test('HTTP 429 tanpa Retry-After menampilkan pesan tunggu ramah dalam bahasa Indonesia', async () => {
+    global.fetch.mockResolvedValueOnce(response(429, { detail: 'Too many requests' }));
+    await expect(ApiService.getFacilities()).rejects.toMatchObject({
+      status: 429,
+      message: 'Permintaan terlalu cepat. Tunggu beberapa detik lalu coba lagi.',
     });
   });
 });

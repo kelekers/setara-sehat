@@ -15,6 +15,7 @@ export default function Directory({
   options,
   selected,
   onSelect,
+  banner = null,
   result,
   items,
   noun,
@@ -38,6 +39,7 @@ export default function Directory({
             <Text accessibilityRole="header" style={ui.title}>
               {title}
             </Text>
+            {banner}
             <SearchField
               label={searchLabel}
               value={query}

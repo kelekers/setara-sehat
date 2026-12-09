@@ -13,6 +13,25 @@ export class ApiError extends Error {
 let authToken = null;
 let onUnauthorizedCallback = null;
 
+export function extractRetryAfter(response) {
+  return (
+    response?.headers?.get?.('Retry-After') ??
+    response?.headers?.get?.('retry-after') ??
+    response?.headers?.['Retry-After'] ??
+    response?.headers?.['retry-after'] ??
+    null
+  );
+}
+
+export function formatRateLimitMessage(retryAfterHeader) {
+  const raw = retryAfterHeader == null ? '' : String(retryAfterHeader).trim();
+  const seconds = /^\d+$/.test(raw) ? Number(raw) : 0;
+  if (seconds > 0) {
+    return `Permintaan terlalu cepat. Tunggu ${seconds} detik lalu coba lagi.`;
+  }
+  return 'Permintaan terlalu cepat. Tunggu beberapa detik lalu coba lagi.';
+}
+
 export function setAuthToken(token) {
   authToken = token || null;
 }
@@ -77,6 +96,12 @@ async function request(path, options = {}) {
       if (response.status === 401 && requireAuth && requestToken === authToken && onUnauthorizedCallback) {
         onUnauthorizedCallback();
       }
+      if (response.status === 429) {
+        const retryAfter = extractRetryAfter(response);
+        const rateLimitError = new ApiError(formatRateLimitMessage(retryAfter), 429, data);
+        rateLimitError.retryAfter = retryAfter;
+        throw rateLimitError;
+      }
       const message =
         (data && (data.detail || data.message)) ||
         `Permintaan gagal dengan kode ${response.status}.`;
@@ -116,12 +141,19 @@ async function readList(path, cacheKey) {
     if (cacheKey) await AsyncStorage.setItem(cacheKey, JSON.stringify(data)).catch(() => {});
     return { data, fromCache: false };
   } catch (error) {
-    if (cacheKey && (error.status === 0 || error.status === 408 || error.status >= 500)) {
+    if (
+      cacheKey &&
+      (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500)
+    ) {
       const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
       if (cached) {
         try {
           const data = JSON.parse(cached);
-          if (Array.isArray(data)) return { data, fromCache: true };
+          if (Array.isArray(data)) {
+            return error.status === 429
+              ? { data, fromCache: true, notice: error.message }
+              : { data, fromCache: true };
+          }
         } catch {
           // A damaged cache must not hide the original connection error.
         }

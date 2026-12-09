@@ -47,9 +47,9 @@ export function StatusBadge({ label }) {
   if (!label) return null;
   const normalized = label.toLowerCase();
   let color = COLORS.textSecondary;
-  if (/optimal|siap/.test(normalized)) color = COLORS.success;
-  else if (/terbatas|antre|perhatian/.test(normalized)) color = COLORS.warning;
-  else if (/tutup|penuh|tinggi/.test(normalized)) color = COLORS.danger;
+  if (/optimal|siap|aman|kondusif/.test(normalized)) color = COLORS.success;
+  else if (/terbatas|antre|perhatian|waspada/.test(normalized)) color = COLORS.warning;
+  else if (/tutup|penuh|tinggi|hindari/.test(normalized)) color = COLORS.danger;
   return (
     <View style={styles.status}>
       <View style={[styles.dot, { backgroundColor: color }]} />

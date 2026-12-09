@@ -5,11 +5,12 @@ from fastapi.responses import JSONResponse
 from app.cache import TTLCache
 from app.config import Settings, get_settings
 from app.geo import distance_km
-from app.modules.jejak_nusantara.client import (
-    IntegrationUpstreamClient,
+from app.upstream import (
     UpstreamNotFoundError,
     UpstreamUnavailableError,
+    get_cache,
 )
+from app.modules.jejak_nusantara.client import IntegrationUpstreamClient
 from app.modules.jejak_nusantara.schemas import (
     CulturalStoryDetail,
     DestinationDetailMeta,
@@ -30,17 +31,6 @@ DEMO_COORDINATES_NOTICE = (
 )
 
 router = APIRouter(tags=["Integrasi Wisata & Kesehatan (JejakNusantara)"])
-
-_cache_instance: Optional[TTLCache] = None
-
-
-def get_cache(settings: Settings = Depends(get_settings)) -> TTLCache:
-    """Mengembalikan cache TTL bersama untuk layanan integrasi."""
-    global _cache_instance
-    if _cache_instance is None:
-        _cache_instance = TTLCache(default_ttl_seconds=settings.CACHE_TTL_SECONDS)
-    return _cache_instance
-
 
 def get_upstream_client(
     settings: Settings = Depends(get_settings),
@@ -145,7 +135,9 @@ def _to_nearby_facilities(
 async def health_check(
     check_upstream: bool = Query(
         default=False,
-        description="Jika true, ikut memeriksa /api/health JejakNusantara dan SetaraSehat.",
+        description=(
+            "Jika true, ikut memeriksa health SetaraSehat, JejakNusantara, dan Lululala."
+        ),
     ),
     client: IntegrationUpstreamClient = Depends(get_upstream_client),
 ):

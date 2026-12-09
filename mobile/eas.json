@@ -11,11 +11,19 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://jinpachi.stei.fun",
+        "EXPO_PUBLIC_INTEGRATION_API_URL": "https://setara-sehat-production.up.railway.app"
       }
     },
     "production": {
       "android": {
         "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://jinpachi.stei.fun",
+        "EXPO_PUBLIC_INTEGRATION_API_URL": "https://setara-sehat-production.up.railway.app"
       }
     }
   }

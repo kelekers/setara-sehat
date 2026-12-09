@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { API_TIMEOUT_MS, INTEGRATION_BASE_URL, isValidHttpUrl } from '../config/api';
-import { ApiError } from './ApiService';
+import { ApiError, extractRetryAfter, formatRateLimitMessage } from './ApiService';
 
 // Open-Meteo is a public weather service used for local temperature context.
 const coordinates = {
@@ -16,6 +16,8 @@ const INTEGRATION_CACHE_KEYS = {
   DESTINATIONS: '@setarasehat_cache_wisata_destinations',
   DESTINATION_DETAIL_PREFIX: '@setarasehat_cache_wisata_destination:',
   STORY_DETAIL_PREFIX: '@setarasehat_cache_wisata_story:',
+  FACILITY_ROUTE_RISK_PREFIX: '@setarasehat_cache_lululala_route_risk:',
+  BANDUNG_SUMMARY: '@setarasehat_cache_lululala_bandung_summary',
 };
 
 export function sanitizeIntegrationQuery(value = '') {
@@ -51,19 +53,25 @@ async function requestIntegration(path, timeoutMs = API_TIMEOUT_MS) {
       data = text ? JSON.parse(text) : null;
     } catch {
       throw new ApiError(
-        'Server integrasi tidak mengirim data wisata yang valid. Periksa alamat API integrasi dan coba lagi.',
+        'Server integrasi tidak mengirim data yang valid. Periksa alamat API integrasi dan coba lagi.',
         response.status
       );
     }
 
     if (!response.ok) {
+      if (response.status === 429) {
+        const retryAfter = extractRetryAfter(response);
+        const rateLimitError = new ApiError(formatRateLimitMessage(retryAfter), 429, data);
+        rateLimitError.retryAfter = retryAfter;
+        throw rateLimitError;
+      }
       const message =
         (data && (data.detail || data.message)) ||
         `Permintaan ke layanan integrasi gagal dengan kode ${response.status}.`;
       throw new ApiError(
         typeof message === 'string'
           ? message
-          : 'Permintaan data wisata belum sesuai. Periksa kembali kata kunci pencarian.',
+          : 'Permintaan data belum sesuai. Periksa kembali parameter pencarian.',
         response.status,
         data
       );
@@ -95,19 +103,23 @@ async function readIntegrationWithCache(path, cacheKey, isValidPayload) {
     if (cacheKey) {
       await AsyncStorage.setItem(cacheKey, JSON.stringify(payload)).catch(() => {});
     }
-    return { payload, fromStorage: false };
+    return { payload, fromStorage: false, rateLimitedNotice: null };
   } catch (error) {
     if (
       !error.isConfigError &&
       cacheKey &&
-      (error.status === 0 || error.status === 408 || error.status >= 500)
+      (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500)
     ) {
       const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
       if (cached) {
         try {
           const payload = JSON.parse(cached);
           if (isValidPayload(payload)) {
-            return { payload, fromStorage: true };
+            return {
+              payload,
+              fromStorage: true,
+              rateLimitedNotice: error.status === 429 ? error.message : null,
+            };
           }
         } catch {
           // A damaged cache must not hide the original connection error.
@@ -163,7 +175,7 @@ const PartnerApiService = {
       ? `${INTEGRATION_CACHE_KEYS.DESTINATIONS}:${qs}`
       : INTEGRATION_CACHE_KEYS.DESTINATIONS;
 
-    const { payload, fromStorage } = await readIntegrationWithCache(
+    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
       path,
       cacheKey,
       (data) => Boolean(data && typeof data === 'object' && Array.isArray(data.items))
@@ -172,7 +184,7 @@ const PartnerApiService = {
     return {
       data: payload.items,
       total: typeof payload.total === 'number' ? payload.total : payload.items.length,
-      message: payload.message || null,
+      message: rateLimitedNotice || payload.message || null,
       meta: payload.meta || null,
       fromCache: Boolean(fromStorage || payload.meta?.cached || payload.meta?.degraded),
     };
@@ -186,7 +198,7 @@ const PartnerApiService = {
     const path = `/api/v1/wisata/destinations/${encodeURIComponent(cleanId)}`;
     const cacheKey = `${INTEGRATION_CACHE_KEYS.DESTINATION_DETAIL_PREFIX}${cleanId}`;
 
-    const { payload, fromStorage } = await readIntegrationWithCache(
+    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
       path,
       cacheKey,
       (data) => Boolean(data && typeof data === 'object' && typeof data.id === 'string')
@@ -195,6 +207,7 @@ const PartnerApiService = {
     return {
       data: payload,
       fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
     };
   },
 
@@ -206,7 +219,7 @@ const PartnerApiService = {
     const path = `/api/v1/wisata/stories/${encodeURIComponent(cleanId)}`;
     const cacheKey = `${INTEGRATION_CACHE_KEYS.STORY_DETAIL_PREFIX}${cleanId}`;
 
-    const { payload, fromStorage } = await readIntegrationWithCache(
+    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
       path,
       cacheKey,
       (data) =>
@@ -222,6 +235,55 @@ const PartnerApiService = {
     return {
       data: payload,
       fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
+    };
+  },
+
+  async getFacilityRouteRisk(facilityId, { originLat, originLon } = {}) {
+    const cleanId = sanitizeIntegrationQuery(facilityId);
+    if (!cleanId) {
+      throw new ApiError('ID fasilitas tidak valid.', 400);
+    }
+
+    const hasOrigin = Number.isFinite(originLat) && Number.isFinite(originLon);
+    const params = new URLSearchParams();
+    if (hasOrigin) {
+      params.append('origin_lat', String(originLat));
+      params.append('origin_lon', String(originLon));
+    }
+
+    const qs = params.toString();
+    const encodedId = encodeURIComponent(cleanId);
+    const path = qs
+      ? `/api/v1/mobility/facility-route-risk/${encodedId}?${qs}`
+      : `/api/v1/mobility/facility-route-risk/${encodedId}`;
+    const originKey = hasOrigin ? `${originLat},${originLon}` : 'default';
+    const cacheKey = `${INTEGRATION_CACHE_KEYS.FACILITY_ROUTE_RISK_PREFIX}${cleanId}:${originKey}`;
+
+    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+      path,
+      cacheKey,
+      (data) => Boolean(data && typeof data === 'object' && data.facility && data.meta)
+    );
+
+    return {
+      data: payload,
+      fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
+    };
+  },
+
+  async getBandungMobilitySummary() {
+    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+      '/api/v1/mobility/bandung-summary',
+      INTEGRATION_CACHE_KEYS.BANDUNG_SUMMARY,
+      (data) => Boolean(data && typeof data === 'object' && data.meta && Array.isArray(data.hazards))
+    );
+
+    return {
+      data: payload,
+      fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
     };
   },
 };

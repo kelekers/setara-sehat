@@ -49,7 +49,7 @@ export default function DestinationDetailScreen({ navigation, route }) {
             )}
           </View>
 
-          {(isDegradedOrCached || destination.message || meta?.notice) && (
+          {(isDegradedOrCached || data?.notice || destination.message || meta?.notice) && (
             <View style={styles.banner}>
               {isDegradedOrCached && (
                 <Text style={styles.bannerTitle}>
@@ -58,8 +58,8 @@ export default function DestinationDetailScreen({ navigation, route }) {
                     : 'Salinan di perangkat'}
                 </Text>
               )}
-              {Boolean(destination.message) && (
-                <Text style={ui.meta}>{destination.message}</Text>
+              {Boolean(data?.notice || destination.message) && (
+                <Text style={ui.meta}>{data?.notice || destination.message}</Text>
               )}
               {Boolean(meta?.notice) && <Text style={ui.meta}>{meta.notice}</Text>}
             </View>

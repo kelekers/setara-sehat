@@ -8,7 +8,9 @@ class Settings(BaseSettings):
 
     SETARASEHAT_BASE_URL: str = "https://jinpachi.stei.fun"
     JEJAK_NUSANTARA_BASE_URL: str = "https://ozanfikrilagi.stei.fun"
-    UPSTREAM_TIMEOUT_SECONDS: float = 5.0
+    LULULALA_BASE_URL: str = "https://lululala.stei.fun/api"
+    LULULALA_API_KEY: str = ""
+    UPSTREAM_TIMEOUT_SECONDS: float = 7.0
     CACHE_TTL_SECONDS: int = 300
 
     model_config = SettingsConfigDict(
@@ -17,7 +19,12 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    @field_validator("SETARASEHAT_BASE_URL", "JEJAK_NUSANTARA_BASE_URL", mode="before")
+    @field_validator(
+        "SETARASEHAT_BASE_URL",
+        "JEJAK_NUSANTARA_BASE_URL",
+        "LULULALA_BASE_URL",
+        mode="before",
+    )
     @classmethod
     def strip_trailing_slash(cls, value: str) -> str:
         return str(value or "").strip().rstrip("/")

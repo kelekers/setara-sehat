@@ -8,9 +8,10 @@ app = FastAPI(
     title="SetaraSehat Integration Service",
     description=(
         "Layanan integrasi eksternal (di luar STB) untuk mengagregasi destinasi "
-        "dan cerita budaya JejakNusantara dengan kesiapan faskes SetaraSehat."
+        "dan cerita budaya JejakNusantara serta kondisi jalan dan risiko rute "
+        "Kelompok Lululala dengan kesiapan faskes SetaraSehat."
     ),
-    version="1.0.0",
+    version="1.1.0",
 )
 
 app.add_middleware(

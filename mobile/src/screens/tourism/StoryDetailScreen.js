@@ -40,14 +40,16 @@ export default function StoryDetailScreen({ navigation, route }) {
         <ErrorView message="Cerita budaya tidak tersedia." onRetry={retry} />
       ) : (
         <>
-          {fromCache && (
+          {(fromCache || Boolean(data?.notice)) && (
             <View style={styles.banner}>
               <Text style={styles.bannerTitle}>
                 {meta?.degraded
                   ? 'Mode darurat · Menampilkan salinan cerita tersimpan'
                   : 'Salinan di perangkat'}
               </Text>
-              {Boolean(payload?.message) && <Text style={ui.meta}>{payload.message}</Text>}
+              {Boolean(data?.notice || payload?.message) && (
+                <Text style={ui.meta}>{data?.notice || payload?.message}</Text>
+              )}
             </View>
           )}
 
