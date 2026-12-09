@@ -1,257 +1,109 @@
-# SetaraSehat — Aplikasi Mobile (PWAM)
+# SetaraSehat Mobile · PWAM
 
-**Demokratisasi Informasi Medis Tepercaya, Pemetaan Kesiapan Fasilitas Kesehatan, dan Pelacakan Gaya Hidup Sehat Personal**
+Aplikasi Android untuk mencatat aktivitas, air minum, dan tidur, membandingkan kesiapan fasilitas kesehatan, serta membaca artikel kesehatan. Proyek memakai Expo SDK 58 dan React Native 0.88. Pintu masuknya adalah `index.js → App.js → RootNavigator`. Empat tab dan halaman detail menggunakan React Navigation. Folder `src/app/` berisi templat Expo Router terpisah.
 
-Proyek ini merupakan implementasi aplikasi mobile lintas platform **SetaraSehat** berbasis **React Native (Expo)** untuk mata kuliah **II3140 Pengembangan Aplikasi Web & Mobile (PWAM)** (Kelas **K01**). Aplikasi ini mengonsumsi *core microservice* **SetaraSehat** (II3160 TST) serta terintegrasi dengan layanan dari **2 kelompok mitra lintas tema** (*Smart City* dan *Tourism*) melalui pola **Anti-Corruption Layer (ACL)** yang tahan gangguan.
+## Coba di Android
 
----
+Gunakan Expo Go untuk Android yang mendukung SDK 58. Sambungkan HP dan laptop ke Wi-Fi yang sama. Akun demo yang dibuat oleh FastAPI adalah **demo@setarasehat.id** dengan kata sandi **SetaraSehat2026!**. Tombol **Gunakan akun demo** langsung masuk menggunakan akun tersebut. [Expo Go untuk SDK 58](https://expo.dev/go?sdkVersion=58&platform=android&device=true)
 
-## 1. Identitas Tim & Tautan Penting
+1. Dari root repositori, pasang dependensi sesuai lockfile. Versi yang dipakai saat pengujian adalah Node 24.19 dan npm 11.17.
 
-| Informasi | Detail |
-| :--- | :--- |
-| **Nama Aplikasi** | SetaraSehat Mobile (`slug: setarasehat`) |
-| **Tema** | Health & Wellbeing |
-| **Kelas / Kelompok** | K01 (`k01-jinpachi`) |
-| **Anggota Tim** | 18224087 — Abhinaya Rajendra Fargaz<br>18224123 — M. Rafif Azis Syahlevi |
-| **Repositori GitHub** | `https://github.com/kelekers/setara-sehat` (direktori `./mobile`) |
-| **Base URL Backend Publik** | `https://jinpachi.stei.fun` |
-| **Dokumentasi API Backend** | `https://jinpachi.stei.fun/api/docs` |
-| **Mitra Integrasi 1** | Smart City — Kelompok Ayus & Daus (Kondisi Jalan & Banjir) |
-| **Mitra Integrasi 2** | Tourism — Kelompok Ozan & Fikri (Info Lingkungan & Cuaca Lokal) |
+   ```powershell
+   cd mobile
+   npm ci
+   ```
 
----
+2. Atur **satu** nilai di `mobile/.env.local`. Pada checkout baru, salin `.env.example` ke `.env.local`. Isi alamat dasar FastAPI tanpa akhiran `/api`. Contoh di bawah memakai IPv4 adaptor **Wi-Fi** laptop saat pengujian. Gunakan `ipconfig` untuk melihat alamatnya jika berganti jaringan.
 
-## 2. Arsitektur Aplikasi & Tech Stack
+   ```dotenv
+   EXPO_PUBLIC_API_URL=http://192.168.1.62:8000
+   ```
 
-Aplikasi mobile **SetaraSehat** dirancang secara modular di luar perangkat STB dengan pemisahan tegas antara lapisan antarmuka (UI), manajemen state & validasi, serta lapisan komunikasi jaringan (`ApiService` dan `PartnerApiService`). Untuk mendukung pengguna di wilayah pelosok dengan konektivitas tidak stabil, aplikasi dilengkapi penyimpanan *offline cache* lokal menggunakan `AsyncStorage`.
+   Jika memakai STB, isi nilai yang sama dengan alamat HTTPS aktif dari Abhin. Uji dengan membuka `<alamat-api>/api/health` dari browser HP. Respons yang benar memuat `"status":"ok"` dan `"service":"setarasehat-core"`. Quick Tunnel lama sempat menjawab 200, kemudian mengembalikan HTTP 530 saat login dan pada health check ulang. [Variabel lingkungan Expo](https://docs.expo.dev/guides/environment-variables/)
 
-```text
-┌─────────────────────────────────────────────────────────────────────────┐
-│                  Aplikasi Mobile SetaraSehat (React Native Expo)        │
-│                                                                         │
-│  ┌─────────────────────────┐          ┌──────────────────────────────┐  │
-│  │   Presentation Layer    │          │   State & Validation Layer   │  │
-│  │  • React Navigation     │◄────────►│  • AuthContext (JWT Session) │  │
-│  │    (Stack + Bottom Tab) │          │  • AsyncStorage (Token +     │  │
-│  │  • Material Design 3 UI │          │    Offline Cache Pelosok)    │  │
-│  │  • Loading/Error/Empty  │          │  • Form Validation           │  │
-│  └────────────┬────────────┘          └──────────────────────────────┘  │
-│               │                                                         │
-│               ▼                                                         │
-│  ┌───────────────────────────────────────────────────────────────────┐  │
-│  │                       Service & ACL Layer                         │  │
-│  │   ┌───────────────────────────┐   ┌───────────────────────────┐   │  │
-│  │   │       ApiService.js       │   │   PartnerApiService.js    │   │  │
-│  │   │  Fetch + Bearer JWT +     │   │  ACL + Timeout (3.5s) +   │   │  │
-│  │   │  Timeout + Cache Fallback │   │  Safe Fallback & Banner   │   │  │
-│  │   └─────────────┬─────────────┘   └──────┬─────────────┬──────┘   │  │
-│  └─────────────────┼────────────────────────┼─────────────┼──────────┘  │
-└────────────────────┼────────────────────────┼─────────────┼─────────────┘
-                     │ HTTPS                  │ HTTPS       │ HTTPS
-                     ▼                        ▼             ▼
-      ┌──────────────────────────┐  ┌──────────────────┐  ┌──────────────────┐
-      │ Core Microservice (STB)  │  │ API Mitra 1      │  │ API Mitra 2      │
-      │ SetaraSehat — Abhin &    │  │ Smart City —     │  │ Tourism —        │
-      │ Rafif (FastAPI + Docker) │  │ Ayus & Daus      │  │ Ozan & Fikri     │
-      │ https://jinpachi.stei.fun│  │ Rute Banjir/Macet│  │ Cuaca & AQI Lokal│
-      └──────────────────────────┘  └──────────────────┘  └──────────────────┘
-```
+3. Untuk **API di laptop**, jalankan perintah berikut dari `mobile/` di PowerShell. Laptop pengujian sudah memiliki `uv`. Perintah ini memasang dependensi Python sesuai `core-service/requirements.txt` di lingkungan terisolasi, lalu menjalankan FastAPI milik proyek. Biarkan terminal ini terbuka. Jika memakai STB yang aktif, langsung ke langkah 4.
 
-### Rincian Tech Stack
-| Lapisan | Teknologi / Library | Peran |
-| :--- | :--- | :--- |
-| **Framework Mobile** | React Native `0.88` + Expo SDK `58` | Pengembangan aplikasi lintas platform Android/iOS |
-| **Navigasi** | `@react-navigation/native`, `native-stack`, `bottom-tabs` | Alur `AuthStack`, `MainTabs` (4 tab), dan layar detail |
-| **State & Penyimpanan** | React Context API (`AuthContext`) + `AsyncStorage` | Persistensi token JWT dan *offline cache* artikel/faskes |
-| **UI & Ikon** | Material Design 3 Light Palette + `@expo/vector-icons` | Desain bersih bertema kesehatan (Teal `#006D77` & Biru `#1D6FA5`) |
-| **HTTP & ACL** | `fetch` API + `AbortController` | Timeout request, injeksi header JWT, dan isolasi API mitra |
-| **Pengujian (Testing)** | Jest + `babel-jest` | Unit testing fungsi validasi form, `ApiService`, dan fallback mitra |
-| **Release Build** | EAS Build (`eas.json`) | Pembuatan berkas instalasi `Aplikasi_Release.apk` |
+   ```powershell
+   uv run --no-project --python 3.13 --with-requirements ../core-service/requirements.txt python -B scripts/start-local-api.py 192.168.1.62
+   ```
 
----
+   Data demo lokal disimpan di `mobile/.expo/pwam-demo.sqlite3`. Akun demo tersedia sejak server pertama kali dijalankan. Catatan tetap tersimpan setelah server dimulai ulang. Server uji membuat kunci sesi baru pada startup jika `JWT_SECRET` belum diatur, sehingga kamu mungkin perlu masuk kembali.
 
-## 3. Alur Navigasi & Daftar Layar
+4. Buka PowerShell kedua di `mobile/`, lalu jalankan Metro. Pilih IP Wi-Fi yang sama dengan yang bisa dibuka dari HP. Pengaturan hostname ini membantu Windows yang juga mempunyai adaptor VMware atau VirtualBox.
 
-Aplikasi memisahkan pengguna yang belum login (`AuthStack`) dan pengguna yang sudah terautentikasi (`MainStack` berisi `MainTabs` + layar stack lanjutan).
+   ```powershell
+   $env:REACT_NATIVE_PACKAGER_HOSTNAME = '192.168.1.62'
+   npx expo start --go --lan --port 8081 --clear
+   ```
 
-```text
-[ App Launch (RootNavigator) ]
-              │
-              ▼
-   { JWT Valid di AsyncStorage? }
-       ├── Tidak ──► [ AuthStack ]
-       │               ├── LoginScreen ◄──► RegisterScreen
-       │               └── (Login / Register Sukses → Simpan JWT) ──┐
-       │                                                            ▼
-       └── Ya ──────────────────────────────────────────────► [ MainStack ]
-                                                                    │
-                              ┌─────────────────────────────────────┴──────────────────────────┐
-                              ▼                                                                ▼
-              [ MainTabs (Bottom Tab Navigator) ]                                     [ Stack Screens ]
-              ├── Tab 1: Beranda (WellbeingScreen) ────── "Catat Log Harian" ───────► LogFormScreen
-              ├── Tab 2: Faskes  (FacilitiesScreen) ───── "Pilih Faskes" ───────────► FacilityDetailScreen
-              ├── Tab 3: Artikel (ArticlesScreen)
-              └── Tab 4: Profil  (ProfileScreen) ──────── "Logout (Hapus JWT)" ─────► LoginScreen
-```
+5. Buka Expo Go, pilih **Scan QR code**, lalu pindai QR di terminal. Untuk sesi contoh ini, alamat manualnya `exp://192.168.1.62:8081`. Pilih **Gunakan akun demo** atau **Daftar**. Setelah mengganti `.env.local`, hentikan Metro dengan Ctrl+C dan ulangi langkah 4 agar bundel membaca alamat baru. [Menjalankan proyek Expo](https://docs.expo.dev/get-started/start-developing/)
 
-### Deskripsi Fitur per Layar
-1. **Login & Register (`LoginScreen`, `RegisterScreen`):** Autentikasi pengguna dengan validasi format email, panjang kata sandi, dan tombol pintas pengisian akun demo. Token JWT disimpan otomatis di `AsyncStorage`.
-2. **Beranda / Kesejahteraan (`WellbeingScreen`):** Menampilkan skor `WellbeingIndex` (0–100), badge status warna `HealthRiskLevel` (`Optimal`, `Perlu Perhatian`, `Risiko Tinggi`), kartu info cuaca & kualitas udara lokal dari mitra, daftar `PreventiveRecommendation`, riwayat log harian, serta tombol menuju pencatatan log baru.
-3. **Log Harian (`LogFormScreen`):** Form pencatatan `DailyLog` (aktivitas fisik, asupan air, durasi tidur, keluhan gejala, suhu lokal, AQI) dengan validasi rentang nilai sebelum submit dan tampilan hasil evaluasi instan.
-4. **Profil Kesehatan (`ProfileScreen`):** Menampilkan identitas akun, tombol logout, serta form penyuntingan `WellbeingProfile` (kelompok usia, tinggi/berat badan, riwayat kesehatan, kecamatan, dan target harian) lengkap dengan validasi input.
-5. **Faskes & Kesiapan (`FacilitiesScreen`, `FacilityDetailScreen`):** Daftar fasilitas kesehatan dengan filter kecamatan dan tipe (`puskesmas`, `rsud`, `klinik`, `apotek`), skor `ReadinessScore` beserta badge status (`Siap Melayani`, `Terbatas / Antre`, `Tutup / Penuh`), kartu kondisi jalur menuju faskes dari mitra *Smart City*, serta form pengiriman `FacilityConfirmation` warga.
-6. **Artikel Medis (`ArticlesScreen`):** Pencarian artikel medis terkurasi berdasarkan topik/kata kunci lengkap dengan sumber rujukan resmi (WHO / MedlinePlus), persentase skor kredibilitas, dan dukungan *offline cache*.
+Roda gigi **Tools** pada screenshot awal sesuai dengan tombol mengambang Developer Menu milik Expo. Untuk menyembunyikannya saat merekam demo pengembangan, buka Developer Menu dan matikan **Tools button**. [Penjelasan Expo tentang ikon roda gigi](https://docs.expo.dev/tutorial/create-your-first-app/#what-is-the-gear-icon)
 
----
+### Jika QR atau login gagal
 
-## 4. Integrasi API & Ketahanan Gangguan
+| Yang diperiksa dari HP | Hasil yang diharapkan | Jika gagal |
+| --- | --- | --- |
+| Buka `http://192.168.1.62:8081/status` | `packager-status:running` | Periksa terminal Metro, IP Wi-Fi, jaringan yang sama, dan akses Node pada jaringan privat Windows. |
+| Buka `http://192.168.1.62:8000/api/health` atau URL health STB | JSON SetaraSehat | Periksa terminal FastAPI dan port 8000, atau minta URL HTTPS STB yang masih aktif. Alamat `localhost` pada HP menunjuk ke HP itu sendiri. |
+| Keduanya berhasil, tetapi akun gagal masuk | Login demo membuka Beranda | Cek `.env.local`, mulai ulang Metro, lalu pindai QR lagi. HTTP 401 pada login berarti server menolak kredensial. HTTP 530 berbentuk HTML berasal dari tunnel. |
 
-### A. Endpoint Core Microservice yang Dikonsumsi (`ApiService.js`)
+## Perilaku layar dan sumber data
 
-| Method | Endpoint | Autentikasi | Layar Pengguna |
-| :---: | :--- | :---: | :--- |
-| `POST` | `/api/auth/login` & `/api/auth/register` | Publik | `LoginScreen`, `RegisterScreen` |
-| `GET` | `/api/auth/me` | Bearer JWT | `AuthContext` (verifikasi sesi) |
-| `GET` | `/api/wellbeing/profile` | Bearer JWT | `WellbeingScreen`, `ProfileScreen` |
-| `PUT` | `/api/wellbeing/profile` | Bearer JWT | `ProfileScreen` |
-| `GET` | `/api/wellbeing/logs` | Bearer JWT | `WellbeingScreen` |
-| `POST` | `/api/wellbeing/logs` | Bearer JWT | `LogFormScreen` |
-| `GET` | `/api/facilities?district=...&type=...` | Publik (+ Cache) | `FacilitiesScreen` |
-| `POST` | `/api/facilities/{id}/confirmations` | Bearer JWT | `FacilityDetailScreen` |
-| `GET` | `/api/articles?topic=...` | Publik (+ Cache) | `ArticlesScreen` |
+| Layar | Yang bisa ditunjukkan saat demo |
+| --- | --- |
+| Beranda dan catatan harian | Catatan terbaru menampilkan tanggal, tiga kebiasaan, skor, dan status. **Catat hari ini** membuka form dengan satuan dan validasi dekat isian. Sesudah disimpan, tampil evaluasi dan rekomendasi dari FastAPI. Riwayat diperbarui saat kembali. |
+| Faskes | Cari nama atau kecamatan dan pilih jenis fasilitas. Setiap baris memuat kesiapan dan jam buka. Ketuk sekali untuk melihat layanan dan mengirim konfirmasi. Respons server memperbarui kesiapan. |
+| Artikel | Cari judul atau topik. Ketuk artikel untuk membaca seluruh ringkasan yang disediakan API, berikut sumber dan tanggalnya. Skor kurasi ada di detail. |
+| Profil | Identitas akun dan target harian dapat dibaca sebelum membuka **Edit profil dan target**. Satuan mengikuti schema FastAPI dan nilai desimal menerima koma atau titik. |
+| Saat luring | Daftar faskes dan artikel yang pernah berhasil dimuat tetap bisa dicari dan diberi label **Salinan di perangkat**. Form mempertahankan isian saat pengiriman gagal. Beranda menyediakan **Coba lagi**. |
 
-### B. Integrasi 2 Layanan Kelompok Mitra (`PartnerApiService.js`)
+Login, profil, catatan, artikel, daftar faskes, dan konfirmasi memakai API SetaraSehat. FastAPI mengisi fasilitas, artikel, dan akun awal dengan data contoh. Kesiapan pada database demo digunakan untuk pengujian.
 
-| Mitra | Kelompok | Data yang Dikonsumsi | Mekanisme Tahan Gangguan (ACL) |
-| :--- | :--- | :--- | :--- |
-| **Smart City** | Ayus & Daus | Status risiko banjir, kemacetan, dan estimasi keterlambatan rute menuju faskes pada `FacilityDetailScreen` | Timeout `3.5 detik`, tidak pernah melempar *uncaught error*, otomatis beralih ke estimasi jalur sementara disertai banner informasi ramah |
-| **Tourism / Lingkungan** | Ozan & Fikri | Suhu lokal, kualitas udara (AQI), dan saran aktivitas luar ruang pada `WellbeingScreen` serta praisi suhu di `LogFormScreen` | Timeout `3.5 detik`, validasi skema respons, fallback ke data kalibrasi lokal jika layanan mitra sedang offline |
+Suhu berasal dari API publik Open-Meteo untuk kecamatan yang koordinatnya tersedia. Jika permintaan gagal atau kecamatan di luar cakupan, aplikasi menampilkan bahwa suhu belum tersedia. Form dapat menyertakan suhu publik atau pengukuran yang dimasukkan sendiri. AQI kosong tidak dikirim. Aplikasi juga menampilkan keadaan kosong untuk laporan akses jalan hingga ada layanan kelompok mitra.
 
-### C. Penanganan Kondisi Antarmuka (`StateViews.js`)
-Seluruh layar yang memuat data dari API menerapkan 4 kondisi antarmuka standar:
-- **Loading State:** `LoadingView` (`ActivityIndicator` + pesan kontekstual) dan *pull-to-refresh*.
-- **Error State:** `ErrorView` dengan pesan kesalahan yang jelas dan tombol **Coba Lagi**.
-- **Empty State:** `EmptyView` dengan ikon, penjelasan, dan tombol aksi lanjutan (misalnya *Reset Filter* atau *Buat Log Pertama*).
-- **Offline / Fallback Notice:** Banner peringatan non-intrusif saat menampilkan data dari *cache* perangkat atau fallback layanan mitra.
+Dua hal perlu dibahas dengan Abhin. Schema `POST /api/wellbeing/logs` mengisi suhu 26 °C dan AQI 50 saat field tidak dikirim. Field nullable atau metadata sumber akan memungkinkan riwayat membedakan pengukuran dan nilai bawaan. `GET /api/facilities/{id}/readiness` memerlukan kunci kelompok mitra. Mobile memakai kesiapan dari daftar faskes dan respons `POST /api/facilities/{id}/confirmations` dengan JWT pengguna. [Schema wellbeing](../core-service/app/modules/wellbeing/schemas.py) · [Router faskes](../core-service/app/modules/curation/router.py)
 
----
+Pada hasil evaluasi, `suggested_facility_name` memuat nama, status, dan skor dalam satu teks. Tombol rujukan memakai bagian nama untuk membuka hasil pencarian. ID faskes dan artikel pada respons evaluasi akan memudahkan navigasi langsung bila ada nama yang sama.
 
-## 5. Kredensial Uji Coba & Konfigurasi Base URL
+## Hasil pengujian · 23 November 2026
 
-### Akun Demo
-- **Email:** `demo@setarasehat.id`
-- **Password:** `SetaraSehat2026!`
-*(Tersedia tombol **"Isi Akun Demo"** langsung pada `LoginScreen` untuk mempercepat pengujian).*
+Baseline commit `0d657ff` memiliki 11 tes Jest yang lulus. TypeScript melaporkan tiga kesalahan pada templat web. Perintah `expo lint` memulai penyiapan ESLint karena checkout awal belum menyertakan konfigurasinya. Pemeriksaan dependensi Expo menunjukkan AsyncStorage 3.1.1 sementara Expo Go SDK 58 menyertakan 2.2.0.
 
-### Mengganti URL Backend
-Seluruh konfigurasi URL backend dan layanan mitra berada di satu berkas [`src/config/api.js`](./src/config/api.js):
-```javascript
-// Ganti BASE_URL ke URL Cloudflare Tunnel permanen saat production / build APK
-export const BASE_URL = 'https://jinpachi.stei.fun';
-```
+| Pemeriksaan dari `mobile/` | Hasil sesudah perubahan |
+| --- | --- |
+| `npm ci --no-audit --no-fund` | Instalasi dari lockfile akhir lulus di direktori kosong. |
+| `npm test -- --runInBand` | 19 tes lulus. Termasuk JWT, cache rusak atau luring, respons tunnel HTML, pencarian faskes rujukan, desimal Indonesia, suhu nol, dan AQI kosong. |
+| `npm run lint -- --no-cache` dan `npx eslint . --no-cache` | Lulus. Pemeriksaan kedua mencakup tes serta berkas JS di root. |
+| `npx tsc --noEmit` | Lulus untuk berkas TypeScript yang tercakup dalam tsconfig. Layar aktif ditulis dalam JavaScript dan diperiksa oleh ESLint, Metro, serta uji alur. |
+| `npx expo install --check` dan `npx expo-doctor` | Versi paket sesuai. Expo Doctor lulus 20/20. |
+| `npx expo export --platform android --output-dir .expo/qa-android --max-workers 2` | Bundel Android Hermes berhasil diekspor secara lokal. |
+| Metro pada LAN | Manifest SDK 58 membuka `index` dan permintaan bundel Android berhasil. QR lokal berisi URL peluncuran Android yang diberikan Metro. |
 
----
+Uji alur berikut dijalankan di Chromium pada laptop dengan UI React Native Web selebar 360 dan backend FastAPI asli di LAN. Akun dan konfirmasi yang dipakai adalah data uji lokal.
 
-## 6. Struktur Direktori `./mobile`
+| Alur | Hasil yang diamati |
+| --- | --- |
+| Registrasi, login demo, pemulihan sesi, logout, login ulang | Registrasi 201, login dan pembacaan identitas 200. Memuat ulang mempertahankan sesi. Sesudah logout, memuat ulang membuka layar masuk. |
+| Catatan kosong → validasi → simpan → Beranda | Form meminta angka yang kosong. Input 35 menit, 1,5 liter, dan 7,5 jam menghasilkan POST 201, evaluasi, dan riwayat dengan nilai yang sama. |
+| Cari faskes, filter RSUD, buka detail, konfirmasi | Nama panjang membungkus. Konfirmasi lokal pada Puskesmas Ciwidey menghasilkan 201. Kembali memulihkan daftar dengan pencarian sebelumnya. |
+| Artikel dan profil | Detail artikel menampilkan seluruh ringkasan dan sumber. Target air 8 liter ditolak dekat isian, 2,7 liter disimpan dengan PUT 200 dan muncul di Profil. |
+| Rujukan setelah menyimpan catatan | Dua pintasan hasil evaluasi membuka artikel yang disarankan dan Puskesmas Dago (Coblong) pada tab yang sesuai. |
+| Jaringan gagal dan pulih | Ketika request API diblokir, Artikel dan Faskes membaca cache. Beranda menampilkan error. Setelah koneksi dipulihkan, **Coba lagi** memuat riwayat. |
+| Ukuran layar dan teks | Tampilan 360 × 800 dan simulasi teks browser 150% diperiksa. Empat tab bisa disentuh, nama faskes panjang terbaca, dan Simpan dapat dijangkau pada viewport yang dipendekkan menjadi 360 × 420. |
 
-```text
-mobile/
-├── App.js                              # Root component (SafeAreaProvider, AuthProvider, RootNavigator)
-├── index.js                            # Entrypoint Expo (registerRootComponent)
-├── app.json                            # Konfigurasi branding SetaraSehat & metadata Android/iOS
-├── eas.json                            # Profil EAS Build (preview & production APK)
-├── jest.config.js                      # Konfigurasi Jest & mock AsyncStorage
-├── babel.config.js                     # Konfigurasi Babel (Expo & Jest test env)
-├── __mocks__/
-│   └── asyncStorageMock.js             # Mock AsyncStorage untuk unit test
-├── __tests__/
-│   ├── validation.test.js              # Unit test validasi seluruh form (6 skenario)
-│   └── ApiService.test.js              # Unit test JWT, HTTP 401, cache, & fallback mitra (5 skenario)
-└── src/
-    ├── config/
-    │   └── api.js                      # BASE_URL backend, timeout, & config 2 API mitra
-    ├── theme/
-    │   └── colors.js                   # Palet warna MD3 Light Health, spacing, radius, shadow
-    ├── utils/
-    │   └── validation.js               # Fungsi validasi murni untuk seluruh form
-    ├── services/
-    │   ├── ApiService.js               # HTTP client core microservice + offline cache
-    │   └── PartnerApiService.js        # ACL integrasi mitra Smart City & Tourism
-    ├── context/
-    │   └── AuthContext.js              # Manajemen state autentikasi JWT & AsyncStorage
-    ├── components/
-    │   └── StateViews.js               # Komponen Loading, Error, Empty, StatusBadge, PartnerBanner
-    ├── navigation/
-    │   └── RootNavigator.js            # AuthStack + MainStack + MainTabs (4 tab)
-    └── screens/
-        ├── auth/
-        │   ├── LoginScreen.js
-        │   └── RegisterScreen.js
-        ├── wellbeing/
-        │   ├── WellbeingScreen.js
-        │   ├── LogFormScreen.js
-        │   └── ProfileScreen.js
-        ├── facilities/
-        │   ├── FacilitiesScreen.js
-        │   └── FacilityDetailScreen.js
-        └── articles/
-            └── ArticlesScreen.js
-```
+### Checklist di HP Android
 
----
+- [ ] Masuk dengan akun demo, tutup dan buka kembali aplikasi untuk mengecek sesi.
+- [ ] Simpan satu catatan, periksa evaluasi dan tiga nilainya di Beranda. Coba ketuk Simpan saat keyboard terbuka.
+- [ ] Cari faskes, buka detail, lalu gunakan tombol Back Android. Kirim konfirmasi hanya ke database uji.
+- [ ] Buka artikel hingga sumber dan tanggal terlihat, lalu kembali ke daftar.
+- [ ] Edit target di Profil dan periksa nilainya setelah disimpan.
+- [ ] Muat daftar, putus jaringan, cek cache dan pesan error, lalu sambungkan kembali dan tekan **Coba lagi**.
+- [ ] Perbesar ukuran teks Android, cek tab, filter, dan nama panjang. Keluar dari akun dan pastikan layar Masuk terbuka.
 
-## 7. Cara Menjalankan Lokal
+## Sisa deliverable PWAM
 
-### Prasyarat
-- **Node.js** versi 18 atau lebih baru (`npm` terpasang)
-- Aplikasi **Expo Go** di perangkat Android/iOS (atau Android Emulator)
-
-### Langkah Menjalankan
-```bash
-# 1. Masuk ke direktori mobile
-cd mobile
-
-# 2. Pasang seluruh dependensi
-npm install --legacy-peer-deps
-
-# 3. Jalankan Metro Bundler Expo
-npx expo start
-```
-Pindai QR code menggunakan **Expo Go** (Android) atau kamera (iOS), atau tekan `a` untuk membuka di Android Emulator.
-
----
-
-## 8. Pengujian Otomatis (Unit Test Jest)
-
-Pengujian unit mencakup validasi seluruh input form, injeksi header JWT, penanganan status error HTTP `401`, mekanisme *offline cache* saat server tidak terjangkau, serta simulasi gangguan pada kedua API mitra untuk memastikan aplikasi tidak crash.
-
-### Menjalankan Unit Test
-```bash
-cd mobile
-npm test -- --verbose
-```
-
-### Ringkasan Hasil Pengujian Terbaru
-| Suite Pengujian | Jumlah Tes | Status | Cakupan Utama |
-| :--- | :---: | :---: | :--- |
-| `__tests__/validation.test.js` | 6 | **PASS** | Validasi Login, Register, DailyLog, WellbeingProfile, FacilityConfirmation |
-| `__tests__/ApiService.test.js` | 5 | **PASS** | Bearer JWT, Error 401, Offline Cache Artikel, Fallback Smart City & Tourism |
-| **Total** | **11** | **11 / 11 PASS** | Seluruh pengujian lulus tanpa error |
-
----
-
-## 9. Konfigurasi Build APK Release (EAS Build)
-
-Berkas `app.json` dan `eas.json` telah dikonfigurasi untuk menghasilkan berkas instalasi Android (`.apk`) dengan package identifier `id.stei.setarasehat`:
-
-```bash
-# 1. Login ke akun Expo EAS
-npx eas login
-
-# 2. Bangun APK release (profil preview menghasilkan file .apk langsung)
-cd mobile
-npx eas build -p android --profile preview
-```
-
-Setelah proses build selesai pada server Expo, tautan unduhan berkas `.apk` akan tersedia untuk diuji pada perangkat Android fisik dan dikumpulkan sebagai `Aplikasi_Release.apk`.
+- **Minggu 14, 23–29 November.** Coba di HP fisik dan minta URL HTTPS STB aktif dari Abhin. Ulangi health check, login, serta uji API sendiri melalui deployment tersebut.
+- **Minggu 15, 30 November–6 Desember.** Sepakati kontrak dan akses melalui Registry dengan sedikitnya dua kelompok lain. Implementasikan layanan nyata, lalu catat kasus sukses, data kosong, timeout, dan pemulihan untuk masing-masing layanan. Open-Meteo adalah API publik.
+- **Minggu 16, 7–13 Desember.** Finalisasi ikon dan splash, kaitkan proyek EAS yang benar, gunakan URL HTTPS, bangun dan uji `Aplikasi_Release.apk`, lengkapi README dan laporan testing, lalu rekam demo bersama. Tenggat pada slide 24 adalah **13 Desember 2026 pukul 23.59 WIB**.

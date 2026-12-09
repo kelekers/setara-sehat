@@ -1,162 +1,290 @@
-import { PARTNER_CONFIG } from '../config/api';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { API_TIMEOUT_MS, INTEGRATION_BASE_URL, isValidHttpUrl } from '../config/api';
+import { ApiError, extractRetryAfter, formatRateLimitMessage } from './ApiService';
 
-// Anti-Corruption Layer (ACL) Client untuk 2 Layanan Kelompok Mitra
-// Dilengkapi timeout, fallback aman, dan pesan ramah agar aplikasi TIDAK PERNAH crash jika API mitra mati.
+// Open-Meteo is a public weather service used for local temperature context.
+const coordinates = {
+  pangalengan: [-7.1765, 107.5682],
+  ciwidey: [-7.0921, 107.4608],
+  coblong: [-6.8842, 107.6145],
+  sukajadi: [-6.8986, 107.5989],
+};
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 3500) {
+const MAX_QUERY_LENGTH = 100;
+
+const INTEGRATION_CACHE_KEYS = {
+  DESTINATIONS: '@setarasehat_cache_wisata_destinations',
+  DESTINATION_DETAIL_PREFIX: '@setarasehat_cache_wisata_destination:',
+  STORY_DETAIL_PREFIX: '@setarasehat_cache_wisata_story:',
+  FACILITY_ROUTE_RISK_PREFIX: '@setarasehat_cache_lululala_route_risk:',
+  BANDUNG_SUMMARY: '@setarasehat_cache_lululala_bandung_summary',
+};
+
+export function sanitizeIntegrationQuery(value = '') {
+  return String(value ?? '').trim().slice(0, MAX_QUERY_LENGTH);
+}
+
+async function requestIntegration(path, timeoutMs = API_TIMEOUT_MS) {
+  if (!isValidHttpUrl(INTEGRATION_BASE_URL)) {
+    const error = new ApiError(
+      'Alamat API integrasi belum diatur. Isi EXPO_PUBLIC_INTEGRATION_API_URL di mobile/.env.local lalu muat ulang aplikasi.'
+    );
+    error.isConfigError = true;
+    throw error;
+  }
+
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+
   try {
-    const response = await fetch(url, {
-      ...options,
+    const response = await fetch(`${INTEGRATION_BASE_URL}${path}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
       signal: controller.signal,
     });
-    if (!response.ok) {
-      throw new Error(`HTTP ${response.status}`);
+
+    const text =
+      typeof response.text === 'function'
+        ? await response.text()
+        : JSON.stringify(await response.json());
+
+    let data = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch {
+      throw new ApiError(
+        'Server integrasi tidak mengirim data yang valid. Periksa alamat API integrasi dan coba lagi.',
+        response.status
+      );
     }
-    return await response.json();
+
+    if (!response.ok) {
+      if (response.status === 429) {
+        const retryAfter = extractRetryAfter(response);
+        const rateLimitError = new ApiError(formatRateLimitMessage(retryAfter), 429, data);
+        rateLimitError.retryAfter = retryAfter;
+        throw rateLimitError;
+      }
+      const message =
+        (data && (data.detail || data.message)) ||
+        `Permintaan ke layanan integrasi gagal dengan kode ${response.status}.`;
+      throw new ApiError(
+        typeof message === 'string'
+          ? message
+          : 'Permintaan data belum sesuai. Periksa kembali parameter pencarian.',
+        response.status,
+        data
+      );
+    }
+
+    return data;
+  } catch (err) {
+    if (err instanceof ApiError) {
+      throw err;
+    }
+    if (err && err.name === 'AbortError') {
+      throw new ApiError('Koneksi ke server integrasi melebihi batas waktu. Coba lagi nanti.', 408);
+    }
+    throw new ApiError(
+      'Server integrasi tidak terjangkau. Periksa koneksi dan alamat API, lalu coba lagi.',
+      0
+    );
   } finally {
     clearTimeout(timer);
   }
 }
 
-// Koordinat default wilayah uji coba Jawa Barat (Pangalengan, Ciwidey, Bandung)
-const DISTRICT_COORDS = {
-  pangalengan: { lat: -7.1765, lon: 107.5682 },
-  ciwidey: { lat: -7.0921, lon: 107.4608 },
-  coblong: { lat: -6.8842, lon: 107.6145 },
-  sukajadi: { lat: -6.8986, lon: 107.5989 },
-};
-
-function getMockMobilityReport(district = 'Pangalengan') {
-  const key = (district || '').toLowerCase();
-  if (key.includes('pangalengan') || key.includes('ciwidey')) {
-    return {
-      status: 'Aman',
-      floodRisk: 'Rendah',
-      trafficLevel: 'Lancar',
-      estimatedDelayMin: 3,
-      advisory: `Akses jalan menuju faskes di Kecamatan ${district} terpantau lancar dan bebas genangan.`,
-    };
+async function readIntegrationWithCache(path, cacheKey, isValidPayload) {
+  try {
+    const payload = await requestIntegration(path);
+    if (!isValidPayload(payload)) {
+      throw new ApiError('Format data dari layanan integrasi belum sesuai.', 502);
+    }
+    if (cacheKey) {
+      await AsyncStorage.setItem(cacheKey, JSON.stringify(payload)).catch(() => {});
+    }
+    return { payload, fromStorage: false, rateLimitedNotice: null };
+  } catch (error) {
+    if (
+      !error.isConfigError &&
+      cacheKey &&
+      (error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500)
+    ) {
+      const cached = await AsyncStorage.getItem(cacheKey).catch(() => null);
+      if (cached) {
+        try {
+          const payload = JSON.parse(cached);
+          if (isValidPayload(payload)) {
+            return {
+              payload,
+              fromStorage: true,
+              rateLimitedNotice: error.status === 429 ? error.message : null,
+            };
+          }
+        } catch {
+          // A damaged cache must not hide the original connection error.
+        }
+      }
+    }
+    throw error;
   }
-  return {
-    status: 'Waspada',
-    floodRisk: 'Sedang',
-    trafficLevel: 'Padat Merayap',
-    estimatedDelayMin: 12,
-    advisory: `Terpantau kepadatan lalu lintas di sekitar ${district}. Berangkat lebih awal untuk kunjungan faskes.`,
-  };
-}
-
-function getMockEnvironmentInfo(district = 'Pangalengan') {
-  const key = (district || '').toLowerCase();
-  if (key.includes('pangalengan') || key.includes('ciwidey')) {
-    return {
-      temperatureC: 23.5,
-      aqi: 38,
-      condition: 'Sejuk & Berawan',
-      outdoorAdvisory: 'Udara pegunungan bersih, sangat cocok untuk olahraga luar ruang dan wisata alam sehat.',
-    };
-  }
-  return {
-    temperatureC: 29.2,
-    aqi: 74,
-    condition: 'Cerah Hangat',
-    outdoorAdvisory: 'Suhu siang hari cukup hangat; tambahkan asupan air minum +400 ml saat beraktivitas.',
-  };
 }
 
 const PartnerApiService = {
-  /**
-   * Mitra 1: Smart Mobility (JalanAman)
-   * Mengambil status kondisi jalan (banjir/macet) menuju fasilitas kesehatan.
-   * Tidak pernah throw error ke UI — selalu mengembalikan objek terstruktur dengan status fallback.
-   */
-  async getRouteSafetyStatus(district = 'Pangalengan') {
-    const { baseUrl, timeoutMs, name } = PARTNER_CONFIG.SMART_MOBILITY;
+  async getLocalEnvironmentInfo(district = '') {
+    const key = district
+      .trim()
+      .toLowerCase()
+      .replace(/^kec(?:amatan|\.)?\s+/, '');
+    const coords = Object.hasOwn(coordinates, key) ? coordinates[key] : null;
+    if (!coords) return { temperatureC: null };
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
     try {
-      const url = `${baseUrl}/reports?city=${encodeURIComponent(district)}`;
-      const raw = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, timeoutMs);
-
-      // Adaptasi respons mitra (ACL)
-      const reports = Array.isArray(raw) ? raw : raw?.reports || [];
-      const hasFlood = reports.some((r) => String(r.type || '').toLowerCase().includes('banjir'));
-      return {
-        source: name,
-        isFallback: false,
-        statusMessage: 'Terhubung langsung ke layanan Smart Mobility.',
-        data: {
-          status: hasFlood ? 'Waspada' : 'Aman',
-          floodRisk: hasFlood ? 'Tinggi' : 'Rendah',
-          trafficLevel: reports.length > 3 ? 'Padat' : 'Lancar',
-          estimatedDelayMin: hasFlood ? 20 : 5,
-          advisory: hasFlood
-            ? `Peringatan banjir terdeteksi di jalur ${district}. Gunakan rute alternatif menuju faskes.`
-            : `Rute menuju faskes di ${district} terpantau aman dari laporan warga.`,
-        },
-      };
+      const url =
+        'https://api.open-meteo.com/v1/forecast?latitude=' +
+        coords[0] +
+        '&longitude=' +
+        coords[1] +
+        '&current=temperature_2m';
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) return { temperatureC: null };
+      const weather = await response.json();
+      const temperature = weather.current?.temperature_2m;
+      return { temperatureC: Number.isFinite(temperature) ? temperature : null };
     } catch {
-      // Fallback ramah tanpa membuat aplikasi crash
-      return {
-        source: name,
-        isFallback: true,
-        statusMessage:
-          'Layanan mitra Smart Mobility sedang tidak terjangkau. Menampilkan estimasi kondisi jalur sementara.',
-        data: getMockMobilityReport(district),
-      };
+      return { temperatureC: null };
+    } finally {
+      clearTimeout(timer);
     }
   },
 
-  /**
-   * Mitra 2: Tourism / Lingkungan & Cuaca Lokal (Open-Meteo / Mitra Cuaca)
-   * Mengambil suhu & kualitas udara lokal untuk kalibrasi target hidrasi & saran aktivitas.
-   * Tidak pernah throw error ke UI — selalu mengembalikan data fallback yang aman.
-   */
-  async getLocalEnvironmentInfo(district = 'Pangalengan') {
-    const { baseUrl, timeoutMs, name } = PARTNER_CONFIG.ENVIRONMENT_TOURISM;
-    const key = (district || 'pangalengan').toLowerCase();
-    const coords =
-      Object.entries(DISTRICT_COORDS).find(([k]) => key.includes(k))?.[1] ||
-      DISTRICT_COORDS.pangalengan;
+  async getDestinations({ q = '', region = '', category = '' } = {}) {
+    const cleanQ = sanitizeIntegrationQuery(q);
+    const cleanRegion = sanitizeIntegrationQuery(region);
+    const cleanCategory = sanitizeIntegrationQuery(category);
 
-    try {
-      const url = `${baseUrl}/forecast?latitude=${coords.lat}&longitude=${coords.lon}&current=temperature_2m,rain`;
-      const raw = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, timeoutMs);
-      const temp = Number(raw?.current?.temperature_2m);
-      const rain = Number(raw?.current?.rain || 0);
+    const params = new URLSearchParams();
+    if (cleanQ) params.append('q', cleanQ);
+    if (cleanRegion) params.append('region', cleanRegion);
+    if (cleanCategory) params.append('category', cleanCategory);
 
-      if (Number.isNaN(temp)) {
-        throw new Error('Format cuaca tidak valid');
-      }
+    const qs = params.toString();
+    const path = qs ? `/api/v1/wisata/destinations?${qs}` : '/api/v1/wisata/destinations';
+    const cacheKey = qs
+      ? `${INTEGRATION_CACHE_KEYS.DESTINATIONS}:${qs}`
+      : INTEGRATION_CACHE_KEYS.DESTINATIONS;
 
-      const condition = rain > 0 ? 'Hujan Ringan' : temp >= 28 ? 'Cerah Hangat' : 'Sejuk & Nyaman';
-      const advisory =
-        rain > 0
-          ? 'Sedang hujan; disarankan olahraga dalam ruang dan bawa payung jika ke faskes.'
-          : temp >= 28
-          ? 'Suhu cukup panas; target hidrasi harian otomatis ditambah +0.4 L.'
-          : 'Cuaca mendukung untuk aktivitas fisik ringan di luar ruangan.';
+    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+      path,
+      cacheKey,
+      (data) => Boolean(data && typeof data === 'object' && Array.isArray(data.items))
+    );
 
-      return {
-        source: name,
-        isFallback: false,
-        statusMessage: 'Data cuaca lokal real-time aktif.',
-        data: {
-          temperatureC: Math.round(temp * 10) / 10,
-          aqi: key.includes('pangalengan') || key.includes('ciwidey') ? 35 : 68,
-          condition,
-          outdoorAdvisory: advisory,
-        },
-      };
-    } catch {
-      return {
-        source: name,
-        isFallback: true,
-        statusMessage:
-          'Layanan cuaca/lingkungan mitra sedang offline. Menggunakan data kalibrasi lokal sementara.',
-        data: getMockEnvironmentInfo(district),
-      };
+    return {
+      data: payload.items,
+      total: typeof payload.total === 'number' ? payload.total : payload.items.length,
+      message: rateLimitedNotice || payload.message || null,
+      meta: payload.meta || null,
+      fromCache: Boolean(fromStorage || payload.meta?.cached || payload.meta?.degraded),
+    };
+  },
+
+  async getDestinationDetail(destinationId) {
+    const cleanId = sanitizeIntegrationQuery(destinationId);
+    if (!cleanId) {
+      throw new ApiError('ID destinasi tidak valid.', 400);
     }
+    const path = `/api/v1/wisata/destinations/${encodeURIComponent(cleanId)}`;
+    const cacheKey = `${INTEGRATION_CACHE_KEYS.DESTINATION_DETAIL_PREFIX}${cleanId}`;
+
+    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+      path,
+      cacheKey,
+      (data) => Boolean(data && typeof data === 'object' && typeof data.id === 'string')
+    );
+
+    return {
+      data: payload,
+      fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
+    };
+  },
+
+  async getCulturalStory(storyId) {
+    const cleanId = sanitizeIntegrationQuery(storyId);
+    if (!cleanId) {
+      throw new ApiError('ID cerita budaya tidak valid.', 400);
+    }
+    const path = `/api/v1/wisata/stories/${encodeURIComponent(cleanId)}`;
+    const cacheKey = `${INTEGRATION_CACHE_KEYS.STORY_DETAIL_PREFIX}${cleanId}`;
+
+    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+      path,
+      cacheKey,
+      (data) =>
+        Boolean(
+          data &&
+            typeof data === 'object' &&
+            data.story &&
+            typeof data.story === 'object' &&
+            typeof data.story.id === 'string'
+        )
+    );
+
+    return {
+      data: payload,
+      fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
+    };
+  },
+
+  async getFacilityRouteRisk(facilityId, { originLat, originLon } = {}) {
+    const cleanId = sanitizeIntegrationQuery(facilityId);
+    if (!cleanId) {
+      throw new ApiError('ID fasilitas tidak valid.', 400);
+    }
+
+    const hasOrigin = Number.isFinite(originLat) && Number.isFinite(originLon);
+    const params = new URLSearchParams();
+    if (hasOrigin) {
+      params.append('origin_lat', String(originLat));
+      params.append('origin_lon', String(originLon));
+    }
+
+    const qs = params.toString();
+    const encodedId = encodeURIComponent(cleanId);
+    const path = qs
+      ? `/api/v1/mobility/facility-route-risk/${encodedId}?${qs}`
+      : `/api/v1/mobility/facility-route-risk/${encodedId}`;
+    const originKey = hasOrigin ? `${originLat},${originLon}` : 'default';
+    const cacheKey = `${INTEGRATION_CACHE_KEYS.FACILITY_ROUTE_RISK_PREFIX}${cleanId}:${originKey}`;
+
+    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+      path,
+      cacheKey,
+      (data) => Boolean(data && typeof data === 'object' && data.facility && data.meta)
+    );
+
+    return {
+      data: payload,
+      fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
+    };
+  },
+
+  async getBandungMobilitySummary() {
+    const { payload, fromStorage, rateLimitedNotice } = await readIntegrationWithCache(
+      '/api/v1/mobility/bandung-summary',
+      INTEGRATION_CACHE_KEYS.BANDUNG_SUMMARY,
+      (data) => Boolean(data && typeof data === 'object' && data.meta && Array.isArray(data.hazards))
+    );
+
+    return {
+      data: payload,
+      fromCache: Boolean(fromStorage || payload.meta?.cached),
+      ...(rateLimitedNotice ? { notice: rateLimitedNotice } : {}),
+    };
   },
 };
 

@@ -1,59 +1,48 @@
-// Material Design 3 inspired Light Health Palette for SetaraSehat
+import { StyleSheet } from 'react-native';
+
 export const COLORS = {
-  // Primary Medical Teal
-  primary: '#006D77',
-  primaryContainer: '#D4F1F4',
-  onPrimary: '#FFFFFF',
-  onPrimaryContainer: '#00363C',
-
-  // Secondary Calm Medical Blue
-  secondary: '#1D6FA5',
-  secondaryContainer: '#D7ECFA',
-  onSecondary: '#FFFFFF',
-
-  // Surfaces & Backgrounds
-  background: '#F5F8F8',
+  background: '#FCFBF7',
   surface: '#FFFFFF',
-  surfaceVariant: '#EBF2F2',
-  border: '#DCE6E6',
-
-  // Typography
-  textPrimary: '#112A2E',
-  textSecondary: '#4E666A',
-  textMuted: '#7E9599',
-
-  // Semantic Status Colors (HealthRiskLevel & ReadinessStatus)
-  success: '#15803D',
-  successBg: '#DCFCE7',
-  warning: '#B45309',
-  warningBg: '#FEF3C7',
-  danger: '#B91C1C',
-  dangerBg: '#FEE2E2',
-  info: '#0369A1',
-  infoBg: '#E0F2FE',
+  soft: '#F2F3EB',
+  primary: '#106457',
+  tint: '#E5F0E9',
+  onPrimary: '#FFFFFF',
+  textPrimary: '#192E28',
+  textSecondary: '#455B52',
+  textMuted: '#566A60',
+  border: '#D6DFD5',
+  controlBorder: '#84948B',
+  success: '#266746',
+  warning: '#855416',
+  danger: '#9F3938',
 };
 
-export const SPACING = {
-  xs: 4,
-  sm: 8,
-  md: 16,
-  lg: 20,
-  xl: 28,
-};
-
-export const RADIUS = {
-  sm: 8,
-  md: 14,
-  lg: 20,
-  full: 999,
-};
-
-export const SHADOW = {
-  card: {
-    shadowColor: '#00363C',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 8,
-    elevation: 2,
+export const ui = StyleSheet.create({
+  page: { flex: 1, backgroundColor: COLORS.background },
+  content: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 20,
+    paddingBottom: 28,
+    gap: 24,
   },
-};
+  group: { gap: 12 },
+  tight: { gap: 4 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  grow: { flex: 1, minWidth: 0 },
+  title: { color: COLORS.textPrimary, fontSize: 32, fontWeight: '700', letterSpacing: -0.8 },
+  heading: { color: COLORS.textPrimary, fontSize: 21, fontWeight: '700', letterSpacing: -0.35 },
+  label: { color: COLORS.textPrimary, fontSize: 16, fontWeight: '600' },
+  body: { color: COLORS.textSecondary, fontSize: 16, lineHeight: 24 },
+  meta: { color: COLORS.textMuted, fontSize: 14, lineHeight: 20 },
+  accent: { color: COLORS.primary, fontWeight: '700' },
+  rule: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: COLORS.border },
+  listRow: {
+    paddingVertical: 16,
+    gap: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.border,
+  },
+});

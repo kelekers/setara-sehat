@@ -1,527 +1,173 @@
-import React, { useCallback, useState } from 'react';
-import {
-  View,
-  Text,
-  ScrollView,
-  TouchableOpacity,
-  StyleSheet,
-  RefreshControl,
-} from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
+import React, { useEffect, useState } from 'react';
+import { RefreshControl, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { useAuth } from '../../context/AuthContext';
 import ApiService from '../../services/ApiService';
 import PartnerApiService from '../../services/PartnerApiService';
-import {
-  LoadingView,
-  ErrorView,
-  EmptyView,
-  StatusBadge,
-  getRiskBadgeVariant,
-  PartnerNoticeBanner,
-} from '../../components/StateViews';
-import { COLORS, RADIUS, SHADOW, SPACING } from '../../theme/colors';
+import { useFocusedData } from '../../hooks/useFocusedData';
+import { Action, Brand, Icon, Screen } from '../../components/Controls';
+import { ErrorView, LoadingView, StatusBadge } from '../../components/StateViews';
+import { COLORS, ui } from '../../theme/colors';
+import { formatDate, formatNumber } from '../../utils/format';
 
-export default function WellbeingScreen({ navigation, route }) {
-  const { user } = useAuth();
-  const [profile, setProfile] = useState(null);
-  const [logs, setLogs] = useState([]);
-  const [latestEvaluation, setLatestEvaluation] = useState(null);
-  const [envInfo, setEnvInfo] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState('');
+const metrics = [
+  { key: 'activity_min', label: 'Aktivitas', unit: 'menit', icon: 'walk-outline' },
+  { key: 'water_liters', label: 'Air minum', unit: 'liter', icon: 'water-outline' },
+  { key: 'sleep_hours', label: 'Tidur', unit: 'jam', icon: 'moon-outline' },
+];
 
-  const loadData = useCallback(async (isRefresh = false) => {
-    if (isRefresh) setRefreshing(true);
-    else setLoading(true);
-    setError('');
+async function loadHome() {
+  const [profile, logs] = await Promise.all([
+    ApiService.getWellbeingProfile(),
+    ApiService.getDailyLogs(),
+  ]);
+  return { profile, logs };
+}
 
-    try {
-      const [profileRes, logsRes] = await Promise.all([
-        ApiService.getWellbeingProfile(),
-        ApiService.getDailyLogs(),
-      ]);
-      setProfile(profileRes);
-      setLogs(logsRes || []);
-
-      // Ambil info cuaca/lingkungan mitra (tidak pernah crash, selalu aman dengan fallback)
-      const envRes = await PartnerApiService.getLocalEnvironmentInfo(
-        profileRes?.district || 'Pangalengan'
-      );
-      setEnvInfo(envRes);
-    } catch (err) {
-      setError(err?.message || 'Gagal memuat data kesejahteraan.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useFocusEffect(
-    useCallback(() => {
-      if (route?.params?.latestEvaluation) {
-        setLatestEvaluation(route.params.latestEvaluation);
-      }
-      loadData(false);
-    }, [loadData, route?.params?.latestEvaluation])
-  );
-
-  if (loading && !refreshing) {
-    return <LoadingView message="Memuat ringkasan kesejahteraan Anda..." />;
-  }
-
-  if (error) {
-    return <ErrorView message={error} onRetry={() => loadData(false)} />;
-  }
-
-  const latestLog = logs.length > 0 ? logs[0] : null;
-  const currentScore = latestEvaluation?.wellbeing_index ?? latestLog?.wellbeing_index ?? null;
-  const currentRisk = latestEvaluation?.health_risk_level ?? latestLog?.health_risk_level ?? null;
-
-  // Bangun daftar rekomendasi preventif dari hasil evaluasi terbaru atau konteks log + cuaca
-  const recommendations = latestEvaluation?.recommendations || [];
-  const derivedRecs =
-    recommendations.length > 0
-      ? recommendations
-      : latestLog
-      ? [
-          latestLog.water_liters < (profile?.target_water_liters || 2.2)
-            ? `Asupan air terakhir ${latestLog.water_liters} L (target ${profile?.target_water_liters || 2.2} L). Tingkatkan hidrasi hari ini.`
-            : 'Target hidrasi harian Anda sudah tercapai dengan baik.',
-          latestLog.sleep_hours < (profile?.target_sleep_hours || 7.5)
-            ? `Durasi tidur terakhir ${latestLog.sleep_hours} jam. Usahakan tidur minimal ${profile?.target_sleep_hours || 7.5} jam malam ini.`
-            : 'Pola istirahat Anda sudah memenuhi target personal.',
-          latestLog.symptom
-            ? `Keluhan tercatat: "${latestLog.symptom}". Baca artikel medis terkurasi atau cek faskes terdekat.`
-            : 'Tidak ada keluhan gejala. Pertahankan aktivitas fisik rutin Anda.',
-        ]
-      : [];
-
+function Weather({ district }) {
+  const [report, setReport] = useState(null);
+  useEffect(() => {
+    let active = true;
+    PartnerApiService.getLocalEnvironmentInfo(district).then((value) => {
+      if (active) setReport(value);
+    });
+    return () => {
+      active = false;
+    };
+  }, [district]);
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
+    <View style={[ui.rule, styles.weather]}>
+      <Icon name="thermometer-outline" />
+      <View style={[ui.grow, ui.tight]}>
+        <Text style={ui.label}>Cuaca di {district}</Text>
+        <Text style={ui.meta}>
+          {!report
+            ? 'Memuat suhu…'
+            : report.temperatureC == null
+              ? 'Suhu belum tersedia.'
+              : formatNumber(report.temperatureC) + ' °C · Open-Meteo'}
+        </Text>
+        <Text style={ui.meta}>Data kualitas udara belum tersedia.</Text>
+      </View>
+    </View>
+  );
+}
+
+export default function WellbeingScreen({ navigation }) {
+  const { user } = useAuth();
+  const { data, loading, refreshing, error, retry, refresh } = useFocusedData(loadHome);
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale < 315;
+  const latest = data?.logs[0];
+  const district = data?.profile.district;
+  const firstName = user?.full_name?.trim().split(/\s+/)[0];
+  return (
+    <Screen
+      top
+      bottom={false}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={() => loadData(true)} colors={[COLORS.primary]} />
+        <RefreshControl refreshing={refreshing} onRefresh={refresh} colors={[COLORS.primary]} />
       }
     >
-      {/* Header sapaan */}
-      <View style={styles.greetingRow}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.greetingSub}>Halo, Selamat Datang</Text>
-          <Text style={styles.greetingName}>{user?.full_name || 'Pengguna SetaraSehat'}</Text>
-        </View>
-        <View style={styles.districtChip}>
-          <Ionicons name="location-outline" size={14} color={COLORS.primary} />
-          <Text style={styles.districtText}>{profile?.district || 'Pangalengan'}</Text>
-        </View>
-      </View>
-
-      {/* Kartu WellbeingIndex */}
-      <View style={styles.heroCard}>
-        <View style={styles.heroTopRow}>
-          <Text style={styles.heroLabel}>Indeks Kesejahteraan (WellbeingIndex)</Text>
-          {currentRisk ? (
-            <StatusBadge label={currentRisk} variant={getRiskBadgeVariant(currentRisk)} />
-          ) : null}
-        </View>
-
-        {currentScore !== null ? (
-          <View style={styles.scoreRow}>
-            <Text style={styles.scoreNumber}>{currentScore}</Text>
-            <Text style={styles.scoreMax}>/ 100</Text>
-          </View>
-        ) : (
-          <Text style={styles.noScoreText}>Belum ada evaluasi hari ini</Text>
-        )}
-
-        <Text style={styles.heroHint}>
-          {latestLog
-            ? `Log terakhir: ${latestLog.log_date} • Aktivitas ${latestLog.activity_min} mnt • Air ${latestLog.water_liters} L • Tidur ${latestLog.sleep_hours} jam`
-            : 'Catat aktivitas fisik, asupan air, dan tidur Anda untuk mendapatkan skor WellbeingIndex.'}
+      <Brand />
+      <View style={ui.tight}>
+        <Text style={ui.meta}>{firstName ? 'Halo, ' + firstName : 'Beranda'}</Text>
+        <Text accessibilityRole="header" style={ui.title}>
+          Catatan terakhir
         </Text>
-
-        <TouchableOpacity
-          style={styles.ctaBtn}
-          activeOpacity={0.85}
-          onPress={() =>
-            navigation.navigate('LogForm', {
-              defaultTemp: envInfo?.data?.temperatureC ?? 26,
-              defaultAqi: envInfo?.data?.aqi ?? 50,
-            })
-          }
-        >
-          <Ionicons name="add-circle-outline" size={20} color={COLORS.onPrimary} />
-          <Text style={styles.ctaBtnText}>Catat Log Harian Sekarang</Text>
-        </TouchableOpacity>
       </View>
-
-      {/* Kartu Integrasi Mitra 2: Lingkungan & Cuaca Lokal */}
-      {envInfo ? (
-        <View style={styles.card}>
-          <View style={styles.sectionHeader}>
-            <Ionicons name="partly-sunny-outline" size={20} color={COLORS.secondary} />
-            <Text style={styles.sectionTitle}>Info Lingkungan Lokal</Text>
-          </View>
-          <View style={styles.envMetricsRow}>
-            <View style={styles.envMetricBox}>
-              <Text style={styles.envMetricValue}>{envInfo.data.temperatureC}°C</Text>
-              <Text style={styles.envMetricLabel}>Suhu Lokal</Text>
-            </View>
-            <View style={styles.envMetricBox}>
-              <Text style={styles.envMetricValue}>AQI {envInfo.data.aqi}</Text>
-              <Text style={styles.envMetricLabel}>Kualitas Udara</Text>
-            </View>
-            <View style={styles.envMetricBox}>
-              <Text style={styles.envMetricValueSmall}>{envInfo.data.condition}</Text>
-              <Text style={styles.envMetricLabel}>Kondisi</Text>
-            </View>
-          </View>
-          <Text style={styles.advisoryText}>{envInfo.data.outdoorAdvisory}</Text>
-          <PartnerNoticeBanner
-            isFallback={envInfo.isFallback}
-            message={`${envInfo.source}: ${envInfo.statusMessage}`}
-          />
-        </View>
-      ) : null}
-
-      {/* Rekomendasi Preventif */}
-      <View style={styles.card}>
-        <View style={styles.sectionHeader}>
-          <Ionicons name="shield-checkmark-outline" size={20} color={COLORS.primary} />
-          <Text style={styles.sectionTitle}>Rekomendasi Preventif</Text>
-        </View>
-
-        {derivedRecs.length > 0 ? (
-          derivedRecs.map((rec, idx) => (
-            <View key={idx} style={styles.recItem}>
-              <View style={styles.recBullet} />
-              <Text style={styles.recText}>{rec}</Text>
-            </View>
-          ))
-        ) : (
-          <Text style={styles.emptyInlineText}>
-            Belum ada rekomendasi. Isi log harian pertama Anda untuk evaluasi personal.
-          </Text>
-        )}
-
-        {latestEvaluation?.suggested_article_title ? (
-          <TouchableOpacity
-            style={styles.shortcutBox}
-            onPress={() => navigation.navigate('Artikel')}
-          >
-            <Ionicons name="book-outline" size={18} color={COLORS.primary} />
-            <Text style={styles.shortcutText} numberOfLines={2}>
-              Rujukan Artikel: {latestEvaluation.suggested_article_title}
-            </Text>
-            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
-          </TouchableOpacity>
-        ) : null}
-
-        {latestEvaluation?.suggested_facility_name ? (
-          <TouchableOpacity
-            style={styles.shortcutBox}
-            onPress={() => navigation.navigate('Faskes')}
-          >
-            <Ionicons name="medkit-outline" size={18} color={COLORS.secondary} />
-            <Text style={styles.shortcutText} numberOfLines={2}>
-              Rujukan Faskes: {latestEvaluation.suggested_facility_name}
-            </Text>
-            <Ionicons name="chevron-forward" size={18} color={COLORS.textMuted} />
-          </TouchableOpacity>
-        ) : null}
-      </View>
-
-      {/* Riwayat Log Harian */}
-      <View style={styles.sectionHeaderStandalone}>
-        <Text style={styles.sectionTitle}>Riwayat Log Harian</Text>
-        <Text style={styles.countText}>{logs.length} catatan</Text>
-      </View>
-
-      {logs.length === 0 ? (
-        <View style={styles.emptyCard}>
-          <EmptyView
-            icon="fitness-outline"
-            title="Belum Ada Catatan Log"
-            description="Mulai catat aktivitas fisik, air minum, dan durasi tidur harian untuk melacak tren kesehatan Anda."
-            actionLabel="Buat Log Pertama"
-            onAction={() => navigation.navigate('LogForm')}
-          />
-        </View>
+      {loading ? (
+        <LoadingView message="Memuat catatan…" />
+      ) : error ? (
+        <ErrorView message={error} onRetry={retry} />
       ) : (
-        logs.slice(0, 5).map((item) => (
-          <View key={item.id} style={styles.logCard}>
-            <View style={styles.logTopRow}>
-              <Text style={styles.logDate}>{item.log_date}</Text>
-              <StatusBadge
-                label={`${item.health_risk_level} (${item.wellbeing_index})`}
-                variant={getRiskBadgeVariant(item.health_risk_level)}
-              />
-            </View>
-            <View style={styles.logMetricsRow}>
-              <Text style={styles.logMetric}>🏃 {item.activity_min} mnt</Text>
-              <Text style={styles.logMetric}>💧 {item.water_liters} L</Text>
-              <Text style={styles.logMetric}>😴 {item.sleep_hours} jam</Text>
-              <Text style={styles.logMetric}>🌡️ {item.local_temp_c}°C</Text>
-            </View>
-            {item.symptom ? (
-              <Text style={styles.logSymptom}>Keluhan: {item.symptom}</Text>
-            ) : null}
+        <>
+          <View style={styles.summary}>
+            {latest ? (
+              <>
+                <View style={ui.row}>
+                  <Icon name="calendar-outline" size={17} />
+                  <Text style={[ui.meta, ui.accent]}>{formatDate(latest.log_date)}</Text>
+                </View>
+                <View style={stacked ? ui.group : styles.metrics}>
+                  {metrics.map(({ key, label, unit, icon }) => (
+                    <View key={key} style={stacked ? styles.metricRow : styles.metric}>
+                      <Icon name={icon} size={21} />
+                      <Text style={ui.meta}>{label}</Text>
+                      <Text style={styles.value}>
+                        {formatNumber(latest[key])}
+                        <Text style={styles.unit}> {unit}</Text>
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+                <View style={styles.score}>
+                  <Text style={ui.meta}>
+                    Skor kebiasaan{' '}
+                    <Text style={ui.accent}>{formatNumber(latest.wellbeing_index)}/100</Text>
+                  </Text>
+                  <StatusBadge label={latest.health_risk_level} />
+                </View>
+              </>
+            ) : (
+              <View style={ui.tight}>
+                <Text style={ui.heading}>Belum ada catatan</Text>
+                <Text style={ui.body}>
+                  Mulai dengan aktivitas, air minum, dan durasi tidurmu hari ini.
+                </Text>
+              </View>
+            )}
+            <Action
+              icon="add-circle-outline"
+              label="Catat hari ini"
+              onPress={() => navigation.navigate('LogForm', { district })}
+            />
           </View>
-        ))
+          {latest && (
+            <View>
+              <Text accessibilityRole="header" style={ui.heading}>
+                Riwayat harian
+              </Text>
+              {data.logs.slice(0, 5).map((log) => (
+                <View key={log.id} style={ui.listRow}>
+                  <Text style={ui.label}>{formatDate(log.log_date)}</Text>
+                  <Text style={ui.body}>
+                    {formatNumber(log.activity_min)} menit aktivitas ·{' '}
+                    {formatNumber(log.water_liters)} L air · {formatNumber(log.sleep_hours)} jam
+                    tidur
+                  </Text>
+                  {log.symptom ? <Text style={ui.meta}>Keluhan · {log.symptom}</Text> : null}
+                </View>
+              ))}
+            </View>
+          )}
+          {district ? <Weather key={district} district={district} /> : null}
+        </>
       )}
-    </ScrollView>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-  },
-  content: {
-    padding: SPACING.md,
-    paddingBottom: 32,
-  },
-  greetingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: SPACING.md,
-  },
-  greetingSub: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-  },
-  greetingName: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-  },
-  districtChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.primaryContainer,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: RADIUS.full,
-  },
-  districtText: {
-    fontSize: 12,
+  summary: { backgroundColor: COLORS.tint, borderRadius: 18, padding: 16, gap: 17 },
+  metrics: { flexDirection: 'row', gap: 8 },
+  metric: { flex: 1, gap: 4 },
+  metricRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', alignItems: 'center' },
+  value: {
+    fontSize: 26,
     fontWeight: '700',
-    color: COLORS.onPrimaryContainer,
+    letterSpacing: -0.7,
+    color: COLORS.textPrimary,
+    fontVariant: ['tabular-nums'],
   },
-  heroCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    marginBottom: SPACING.md,
-    ...SHADOW.card,
-  },
-  heroTopRow: {
+  unit: { fontSize: 14, fontWeight: '500', color: COLORS.textSecondary, letterSpacing: 0 },
+  score: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLORS.controlBorder,
+    paddingTop: 12,
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
-  },
-  heroLabel: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textSecondary,
-  },
-  scoreRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    marginTop: 10,
-    marginBottom: 6,
-  },
-  scoreNumber: {
-    fontSize: 44,
-    fontWeight: '800',
-    color: COLORS.primary,
-  },
-  scoreMax: {
-    fontSize: 18,
-    fontWeight: '600',
-    color: COLORS.textMuted,
-    marginLeft: 6,
-  },
-  noScoreText: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    marginVertical: 12,
-  },
-  heroHint: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    lineHeight: 19,
-    marginBottom: SPACING.md,
-  },
-  ctaBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: COLORS.primary,
-    paddingVertical: 13,
-    borderRadius: RADIUS.md,
-  },
-  ctaBtnText: {
-    color: COLORS.onPrimary,
-    fontWeight: '700',
-    fontSize: 14,
-  },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    padding: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    marginBottom: SPACING.md,
-    ...SHADOW.card,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 12,
-  },
-  sectionHeaderStandalone: {
-    flexDirection: 'row',
-    alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
-    marginTop: 4,
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  countText: {
-    fontSize: 12,
-    color: COLORS.textMuted,
-    fontWeight: '600',
-  },
-  envMetricsRow: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 10,
-  },
-  envMetricBox: {
-    flex: 1,
-    backgroundColor: COLORS.background,
-    borderRadius: RADIUS.md,
-    padding: 10,
-    alignItems: 'center',
-  },
-  envMetricValue: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.secondary,
-  },
-  envMetricValueSmall: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-    textAlign: 'center',
-  },
-  envMetricLabel: {
-    fontSize: 11,
-    color: COLORS.textMuted,
-    marginTop: 2,
-  },
-  advisoryText: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    lineHeight: 18,
-  },
-  recItem: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    marginBottom: 8,
-  },
-  recBullet: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: COLORS.primary,
-    marginTop: 6,
-  },
-  recText: {
-    flex: 1,
-    fontSize: 13,
-    color: COLORS.textPrimary,
-    lineHeight: 19,
-  },
-  emptyInlineText: {
-    fontSize: 13,
-    color: COLORS.textSecondary,
-    lineHeight: 19,
-  },
-  shortcutBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.background,
-    padding: 12,
-    borderRadius: RADIUS.md,
-    marginTop: 10,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  shortcutText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-    color: COLORS.textPrimary,
-  },
-  emptyCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  logCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.md,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    marginBottom: 10,
-  },
-  logTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  logDate: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: COLORS.textPrimary,
-  },
-  logMetricsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-  },
-  logMetric: {
-    fontSize: 12,
-    color: COLORS.textSecondary,
-    fontWeight: '600',
-  },
-  logSymptom: {
-    marginTop: 6,
-    fontSize: 12,
-    color: COLORS.danger,
-    fontStyle: 'italic',
-  },
+  weather: { flexDirection: 'row', gap: 12, paddingTop: 16 },
 });
